@@ -32,8 +32,6 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
     steps:
-      # fetch-depth 0: this repo uses SHA-256 object format, where checkout's
-      # default shallow "fetch by commit sha" fails on tag events. Full clone is cheap.
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -53,9 +51,14 @@ jobs:
             ubuntu*) asset="uv-x86_64-unknown-linux-gnu.tar.gz" ;;
             macos*)  asset="uv-aarch64-apple-darwin.tar.gz" ;;
           esac
-          curl -fsSL "https://github.com/astral-sh/uv/releases/latest/download/$asset" \
-            | tar xz uv
-          mv uv desktop/src-tauri/uv
+          curl -fsSL "https://github.com/astral-sh/uv/releases/latest/download/$asset" | tar xz
+          # the binary lives inside a <triple>/ subfolder in the archive
+          find . -maxdepth 2 -type f -name uv ! -path "./desktop/*" -exec mv {} desktop/src-tauri/uv \;
+          chmod +x desktop/src-tauri/uv
+
+      - name: Install frontend dependencies
+        run: npm ci
+        working-directory: desktop
 
       - uses: tauri-apps/tauri-action@v0
         env:
