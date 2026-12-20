@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 Work in progress toward the official 0.1.0 release — items here will be folded
 into that entry when we cut it.
 
-## [0.1.0] — first public release (date TBC)
+## [0.1.0] - 2026-12-20
 
 mscbox — local music generation and fine-tuning trained on your own recordings.
 
@@ -24,3 +24,4 @@ mscbox — local music generation and fine-tuning trained on your own recordings
 - CLI (`mscbox serve`, etc.), FastAPI service, web UI served locally; app version exposed via `/api/status` and shown in Settings
 
 [Unreleased]: https://github.com/msc-network/mscbox/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/msc-network/mscbox/releases/tag/v0.1.0
