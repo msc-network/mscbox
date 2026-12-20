@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - MOSS caption engine works end-to-end under **transformers v5**: vendored model code patched for the v5 Whisper-encoder return-type change and for v5's generation loop (each decode step passes the growing full sequence, so the audio-token mask is now extended to match inside `forward`). Model also loads with `use_kernels=False`, avoiding HF-API publisher-trust checks that fail outright under rate limits
+- MOSS captioning is **much faster**: the vendored model now returns and reuses a proper KV cache under transformers v5 (`prepare_inputs_for_generation` delegates to the generic v5 implementation and strips audio tensors on decode steps). Previously every generated token re-ran the full ~1200-token sequence *including the audio encoder*; caption generation drops from ~30–70 s/track to ~15 s (plus one-time model load)
 
 ### Added
 - Caption export/import in the Library toolbar: **Export captions** downloads every caption and tag as a portable JSON file (keyed by content hash, with filename for humans); **Import captions** re-applies it to matching tracks after a library reset or on another machine — hashes are authoritative, filenames are the fallback, and you choose overwrite-vs-fill-blanks at import time

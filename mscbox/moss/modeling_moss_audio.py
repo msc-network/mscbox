@@ -456,8 +456,12 @@ class MossAudioModel(MossAudioPreTrainedModel, GenerationMixin):
         audio_data_seqlens: Optional[torch.Tensor] = None,
         audio_input_mask: Optional[torch.Tensor] = None,
         cache_position: Optional[torch.LongTensor] = None,
+        cache: Any = None,
         **kwargs: Any,
     ) -> Union[Tuple, CausalLMOutputWithPast]:
+        # transformers v5 renamed past_key_values -> cache; accept either.
+        if cache is None:
+            cache = past_key_values
         output_attentions = output_attentions if output_attentions is not None else self.config.output_attentions
         output_hidden_states = (
             output_hidden_states if output_hidden_states is not None else self.config.output_hidden_states
@@ -526,13 +530,12 @@ class MossAudioModel(MossAudioPreTrainedModel, GenerationMixin):
                 input_ids=None,
                 attention_mask=attention_mask,
                 position_ids=position_ids,
-                past_key_values=past_key_values,
+                cache=cache,
                 inputs_embeds=inputs_embeds,
                 use_cache=use_cache,
                 output_attentions=output_attentions,
                 output_hidden_states=output_hidden_states,
                 return_dict=return_dict,
-                cache_position=cache_position,
                 **kwargs,
             )
         finally:
@@ -559,7 +562,7 @@ class MossAudioModel(MossAudioPreTrainedModel, GenerationMixin):
         return CausalLMOutputWithPast(
             loss=loss,
             logits=logits,
-            past_key_values=outputs.past_key_values,
+            cache=getattr(outputs, "cache", None),
             hidden_states=outputs.hidden_states,
             attentions=outputs.attentions,
         )
@@ -568,42 +571,35 @@ class MossAudioModel(MossAudioPreTrainedModel, GenerationMixin):
         self,
         input_ids,
         past_key_values=None,
+        cache=None,
         attention_mask=None,
         inputs_embeds=None,
-        cache_position=None,
+        is_first_iteration=None,
+        next_sequence_length=None,
         **kwargs,
     ):
-        position_ids = kwargs.get("position_ids", None)
-        if cache_position is not None and cache_position[0] > 0:
-            input_ids = input_ids[:, -1:]
-            if position_ids is not None:
-                position_ids = position_ids[:, -1:]
-            audio_data = None
-            audio_input_mask = None
-            audio_data_seqlens = None
-        else:
-            audio_data = kwargs.get("audio_data", None)
-            audio_input_mask = kwargs.get("audio_input_mask", None)
-            audio_data_seqlens = kwargs.get("audio_data_seqlens", None)
-
-        if inputs_embeds is not None and past_key_values is None:
-            model_inputs = {"inputs_embeds": inputs_embeds}
-        else:
-            model_inputs = {"input_ids": input_ids}
-
-        model_inputs.update(
-            {
-                "past_key_values": past_key_values,
-                "use_cache": kwargs.get("use_cache"),
-                "attention_mask": attention_mask,
-                "position_ids": position_ids,
-                "audio_data": audio_data,
-                "audio_input_mask": audio_input_mask,
-                "audio_data_seqlens": audio_data_seqlens,
-            }
+        # transformers v5 compatibility: delegate to the generic implementation
+        # (it slices input_ids, creates position ids and propagates the KV
+        # cache), but strip the audio tensors on decoding steps. They are not
+        # in MULTIMODAL_INPUTS_TO_DROP_OUTSIDE_PREFILL, and re-running the
+        # encoder for every generated token is both slow and wrong once a
+        # cache exists (the audio mask would no longer match the sliced
+        # input sequence).
+        if cache is None:
+            cache = past_key_values
+        has_cache = cache is not None and cache.get_seq_length() > 0
+        if has_cache:
+            for audio_key in ("audio_data", "audio_input_mask", "audio_data_seqlens"):
+                kwargs.pop(audio_key, None)
+        return super().prepare_inputs_for_generation(
+            input_ids,
+            cache=cache,
+            attention_mask=attention_mask,
+            inputs_embeds=inputs_embeds,
+            is_first_iteration=is_first_iteration,
+            next_sequence_length=next_sequence_length,
+            **kwargs,
         )
-
-        return model_inputs
 
 
 __all__ = [
