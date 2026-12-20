@@ -7,7 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Terms & License **v1.2** (third legal-review round): indemnity (§7) narrowed to claims from unlawful conduct, third-party-rights infringement and material breach of expressly accepted terms, with an express exclusion for claims attributable to the authors' own acts/negligence; §11 rewritten so acceptance is explicit first-run consent rather than continued use; §1 cross-references corrected (sections 7 and 9); "audio never leaves your machine" qualified for remote-access setups (`--host`, published Docker ports)
+- Immutable versioned terms snapshots: each release's text is preserved at `mscbox.com/terms/v<X.Y>.html` (first: `/terms/v1.2.html`); the app's first-run gate links the version-specific copy
+- Licence notices corrected in `THIRD_PARTY_NOTICES.md`: libsndfile is LGPL-2.1 (the Python `soundfile` bindings are listed separately as BSD-style); FFmpeg added (Docker image only — licence depends on build: LGPL-2.1+ or GPL-2+)
+
 ### Added
+- `licenses/` directory at repo root with the actual MIT and Apache-2.0 licence texts for the bundled `uv` binary (previously a URL reference only)
 - Terms & License **v1.1** (`docs/TERMS.md` + `website/terms.html`): strengthened after legal review — explicit CDPA-style "does not authorise infringement" wording, no-copyright-clearance clause, statutory liability exceptions, expanded risk list, masters/compositions/performers'-rights coverage, MusicGen CC-BY-NC 4.0 commercial-use warning table, governing law (England & Wales), severability, per-release versioning of terms, company/contact section; first-run acknowledgement dialog in the app (records accepted version locally); full text also condensed under Settings
 - `THIRD_PARTY_NOTICES.md` at repo root: model licences (MusicGen small/medium CC-BY-NC 4.0, CLAP Apache-2.0), bundled `uv` attribution, dependency licences; linked from README and terms
 - `SECURITY.md`: private vulnerability reporting process + local-only/no-auth scope notes
@@ -16,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Docker support: `Dockerfile` + docs/docker.md (GPU passthrough via `--gpus all`, state volume at `/data`)
 - GitHub Actions release pipeline: pushing a `v*` tag builds Windows/Linux/macOS installers and attaches them to the GitHub release automatically
 - `mscbox serve --host` flag (needed for containerised deployments; defaults to 127.0.0.1 as before)
+
+### Security
+- Local API CORS hardened: wildcard `Access-Control-Allow-Origin: *` replaced with an echo of allowlisted origins (`tauri://`, `http://tauri.localhost`, `null` for sandboxed webviews, loopback http) plus `Vary: Origin`, so arbitrary remote pages can no longer call the unauthenticated API from a browser
 
 ## [0.1.0] - 2026-12-20
 

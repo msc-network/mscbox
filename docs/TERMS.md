@@ -1,9 +1,10 @@
 # mscbox Terms & License
 
-Version 1.1 — effective 20 December 2026. The canonical, styled version lives at
+Version 1.2 — effective 20 December 2026. The canonical, styled version lives at
 <https://mscbox.com/terms.html>; this file is the plain-text copy kept in the repository.
-Model, bundled-component and dependency notices are listed in
-[THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) at the repository root.
+Each published version is preserved as an immutable snapshot (this release:
+<https://mscbox.com/terms/v1.2.html>). Model, bundled-component and dependency notices are
+listed in [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) at the repository root.
 
 In plain terms: the software is yours to use freely, under an MIT license, as-is and with no
 promises attached. What you feed it and what you do with the music that comes out is entirely
@@ -16,7 +17,7 @@ You may use, copy, modify, merge, publish, distribute, sublicense and sell copie
 subject to the MIT license terms reproduced in the repository's LICENSE file. These terms are
 supplementary notices and conditions of use; they do not retract or narrow the rights MIT
 grants you in the source code itself. Where these terms impose additional contractual
-obligations (for example sections 6 and 8), those apply to the extent enforceable in your
+obligations (for example sections 7 and 9), those apply to the extent enforceable in your
 jurisdiction, and where you have expressly accepted them.
 
 ## 2. Provided "as-is", no support
@@ -90,11 +91,14 @@ checkpoints, that assessment is on you (and may require a separately licensed mo
 ## 7. Indemnity
 
 You agree that you are responsible for your use of the software and its outputs, and that you
-will defend, indemnify and hold harmless the authors and copyright holders from any third-party
-claim, loss or liability arising out of (a) the audio material you choose to train on,
-(b) the audio you generate, release or distribute using mscbox, and (c) your use or
-redistribution of the software itself. Put simply: claims about *your* music are yours; the
-project answers for the code.
+will defend, indemnify and hold harmless the authors and copyright holders from third-party
+claims, losses or liabilities arising **only** from: (a) your unlawful conduct in connection
+with the software; (b) your infringement of third-party rights — including the audio material
+you choose to train on, the audio you generate, release or distribute using mscbox, and your
+redistribution of the software; and (c) your material breach of these terms as expressly
+accepted. You are not required to indemnify the authors for claims attributable to their own
+acts, negligence or wrongdoing — including defects in the software's code itself. Put simply:
+claims about *your* music are yours; the project answers for the code.
 
 ## 8. No affiliation
 
@@ -119,9 +123,13 @@ provisions continue in full force.
 
 Each release of mscbox carries the version of these terms in effect at that time (also viewable
 inside the app under Settings). A superseded version continues to apply to earlier releases; a
-new version applies from the release that introduces it, and continued use of an updated release
-after its publication constitutes acceptance of the updated terms for that release. The current
-text is always published at <https://mscbox.com/terms.html> and in this repository.
+new version applies from the release that introduces it, and acceptance is **explicit**: when you
+first run a release whose terms differ from those you last accepted, the application presents the
+applicable terms and asks for your affirmative acceptance ("Accept & continue") before use. Your
+acceptance records which version you accepted; no term changes by continued use alone. The current
+text is always published at <https://mscbox.com/terms.html>, each version is preserved as an
+immutable copy (this release: <https://mscbox.com/terms/v1.2.html>), and the plain-text copy lives
+in this repository.
 
 ## 12. Company & contact
 
@@ -134,6 +142,9 @@ obligation to respond.
 
 ---
 
-*These terms describe mscbox as a locally operated tool: your audio never leaves your machine,
-and Cromon distributes the application — not the third-party model weights, which you download
-directly from their providers under their own licences.*
+*These terms describe mscbox as a locally operated tool by default: your audio is processed on
+your own machine, and Cromon distributes the application — not the third-party model weights,
+which you download directly from their providers under their own licences. If you choose to
+enable remote access (for example by binding the server with `--host` or publishing Docker
+ports), audio files and API traffic may then traverse your network under whatever security
+configuration you set up.*

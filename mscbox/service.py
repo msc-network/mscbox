@@ -791,15 +791,34 @@ def create_app(manifest_path: str | Path | None = None,
         return FileResponse(path, media_type="audio/wav")
 
     # ---- UI -----------------------------------------------------------------
+    def _cors_origin_allowed(origin):
+        """Desktop-shell and local origins only — no wildcard `*`.
+
+        The Tauri shell's status page polls /api cross-origin (tauri:// or
+        tauri.localhost; sandboxed webviews may send the literal origin
+        "null"). Loopback http origins are allowed so local tooling keeps
+        working; anything else is rejected.
+        """
+        if not origin:
+            return False
+        if origin == "null":  # sandboxed webview / file-based pages
+            return True
+        if origin.startswith("tauri://") or origin.startswith("http://tauri.localhost"):
+            return True
+        return origin.startswith(("http://localhost:", "http://127.0.0.1:"))
+
     @app.middleware("http")
     async def _no_cache_ui(request, call_next):
         response = await call_next(request)
         if request.url.path == "/" or request.url.path.startswith("/ui/"):
             response.headers["Cache-Control"] = "no-store"
-        # the desktop shell's status page (tauri:// origin) polls /api/status
-        # cross-origin before handing over to this UI
+        # echo back only allowlisted origins (see _cors_origin_allowed) and
+        # mark responses as origin-dependent so caches don't mix them up
         if request.url.path.startswith("/api/") or request.url.path.startswith("/files/"):
-            response.headers["Access-Control-Allow-Origin"] = "*"
+            origin = request.headers.get("origin")
+            if _cors_origin_allowed(origin):
+                response.headers["Access-Control-Allow-Origin"] = origin
+                response.headers["Vary"] = "Origin"
         return response
 
     app.mount("/ui", StaticFiles(directory=UI_DIR, html=True), name="ui")

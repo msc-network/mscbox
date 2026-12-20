@@ -22,10 +22,11 @@ is the checkpoints that are non-commercial.
 
 | Component | Licence | Notes |
 |---|---|---|
-| `uv` (Astral) | MIT OR Apache-2.0 (dual) | Bundled as `uv.exe`/binary for one-time dependency setup; © Astral Software Inc. Upstream: https://github.com/astral-sh/uv |
+| `uv` (Astral) | MIT OR Apache-2.0 (dual) | Bundled as `uv.exe`/binary for one-time dependency setup; © Astral Software Inc. Upstream: https://github.com/astral-sh/uv. Full licence texts are shipped in the repository's [`licenses/`](licenses/) directory (`LICENSE-MIT.txt`, `LICENSE-APACHE.txt`) |
 
-Bundled binaries ship with their upstream copyright and licence notices available at the URLs
-above; when redistributing modified installer builds, keep these notices with the distribution.
+Bundled binaries ship with their upstream copyright and licence notices — for `uv` these are the
+texts in [`licenses/`](licenses/); when redistributing modified installer builds, keep these
+notices with the distribution.
 
 ## Python dependencies (installed by setup)
 
@@ -36,11 +37,21 @@ above; when redistributing modified installer builds, keep these notices with th
 | `audiocraft` | MIT | Meta's audio library; provides the MusicGen implementation |
 | `xformers` | BSD 3-Clause | Attention kernels (pinned to 0.0.35 for audiocraft compatibility) |
 | `transformers` | Apache-2.0 | Pulls in CLAP captioning model support © Hugging Face |
-| `soundfile` / `libsndfile` | BSD-style | WAV read/write; libsndfile has its own permissive licence |
+| `soundfile` (Python bindings) | BSD-style | WAV read/write wrapper © PyPI contributors |
+| `libsndfile` (C library) | **LGPL-2.1** | The underlying audio I/O library — LGPL, not permissive; dynamically linked via `soundfile`, so standard LGPL relink/replacement terms apply |
 
 Plus standard transitive dependencies (numpy, scipy, FastAPI/uvicorn, etc.), each under its own
 permissive licence. The full dependency tree can be inspected with `uv pip list` in the app's
 managed environment.
+
+## System packages (Docker image only)
+
+| Component | Licence | Notes |
+|---|---|---|
+| FFmpeg (`ffmpeg` apt package) | LGPL-2.1+ or GPL-2+, depending on build configuration | Installed in the Docker image for audio decoding; not bundled with the desktop installer. Debian/Ubuntu builds are LGPL by default unless GPL components (e.g. x264/x265) are enabled |
+
+The exact licence of an FFmpeg build is determined by its configure flags — check
+`ffmpeg -L` / `ffmpeg -version` on the binary you distribute or install.
 
 ## Website assets & fonts
 

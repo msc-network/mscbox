@@ -194,7 +194,7 @@
       <p class="muted small" id="set-base-help"></p>
       <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
       <details id="terms-disclosure" style="margin:6px 0 12px">
-        <summary style="cursor:pointer;color:var(--muted);font-size:13px">Terms &amp; License (v1.1)</summary>
+        <summary style="cursor:pointer;color:var(--muted);font-size:13px">Terms &amp; License (v1.2)</summary>
         <div style="border:1px solid var(--border);border-radius:8px;padding:14px 16px;margin-top:10px;font-size:12.5px;line-height:1.65;color:var(--muted);max-width:760px">
           <p><strong style="color:var(--text)">The software.</strong> mscbox is open-source under the MIT license (Copyright © 2026 Cromon Ltd) — see LICENSE in the repository. These terms are supplementary notices and do not narrow the rights MIT grants you in the source code.</p>
           <p><strong style="color:var(--text)">As-is, no support.</strong> Provided “as is”, without warranty of any kind, express or implied. No support obligation — issues, features and fixes are best-effort and community-driven.</p>
@@ -202,8 +202,8 @@
           <p><strong style="color:var(--text)">Your music, your responsibility.</strong> You are solely responsible for the audio you load and for holding whatever rights it needs — masters, compositions, performers’ rights, voice/likeness where applicable — including for fine-tuning. mscbox claims no ownership of your input audio, adapters or generated files.</p>
           <p><strong style="color:var(--text)">Copyright &amp; generated audio.</strong> mscbox is a general-purpose tool for lawful music creation, research and experimentation; Cromon Ltd does not authorise, encourage or endorse copyright infringement. No representation is made that output is original or non-infringing — it may resemble training material or the base model’s knowledge. Cromon undertakes no copyright clearance and does not certify generated music as safe for release; whether output is original, derivative or infringing is a call you make under your own law before releasing it.</p>
           <p><strong style="color:var(--text)">Model licences — read before selling what you make.</strong> MIT covers mscbox’s code only. The downloaded MusicGen checkpoints (facebook/musicgen-small / -medium) are licensed <strong>CC-BY-NC 4.0 — non-commercial</strong>; the MIT licence does not grant commercial rights in those weights, and adapters or generated audio are not automatically cleared for commercial use either. See THIRD_PARTY_NOTICES.md in the repository.</p>
-          <p><strong style="color:var(--text)">Indemnity.</strong> You will defend, indemnify and hold harmless the authors from third-party claims arising out of your training material, the audio you generate and release, and your redistribution of the software. Claims about <em>your</em> music are yours; the project answers for the code.</p>
-          <p><strong style="color:var(--text)">No affiliation · governing law.</strong> Not affiliated with or endorsed by Meta, Hugging Face or other providers (names used for identification only). Governed by the laws of England &amp; Wales, subject to mandatory consumer protections. These terms are versioned per release; superseded versions continue to apply to earlier releases.</p>
+          <p><strong style="color:var(--text)">Indemnity.</strong> You will defend, indemnify and hold harmless the authors from third-party claims arising only from your unlawful conduct, your infringement of third-party rights (training material, generated audio, redistribution), or your material breach of these terms — excluding claims attributable to the authors’ own acts or negligence. Claims about <em>your</em> music are yours; the project answers for the code.</p>
+          <p><strong style="color:var(--text)">No affiliation · governing law.</strong> Not affiliated with or endorsed by Meta, Hugging Face or other providers (names used for identification only). Governed by the laws of England &amp; Wales, subject to mandatory consumer protections. These terms are versioned per release; a new version requires your explicit acceptance on first run. Superseded versions continue to apply to earlier releases.</p>
           <p><strong style="color:var(--text)">Full text:</strong> <a href="https://mscbox.com/terms.html" target="_blank" rel="noopener">mscbox.com/terms.html</a> · repository copies: <code>docs/TERMS.md</code>, <code>THIRD_PARTY_NOTICES.md</code>. Cromon Ltd, registered in England &amp; Wales — contact via GitHub issues/discussions.</p>
         </div>
       </details>
@@ -218,7 +218,7 @@
   <div style="background:var(--bg-elev,var(--surface,#1b1f24));border:1px solid var(--border);border-radius:12px;max-width:560px;width:100%;padding:22px 24px;font-size:13px;line-height:1.6;color:var(--muted)">
     <h3 style="margin:0 0 8px;color:var(--text);font-size:16px">Welcome to mscbox</h3>
     <p style="margin:0 0 10px">Before you start: mscbox is free, open-source (MIT) and provided <strong style="color:var(--text)">as-is with no warranty or support</strong>. You’re responsible for the rights to the audio you train on and for deciding whether generated music is clear for your use. Note that the default MusicGen model weights are licensed <strong style="color:var(--text)">non-commercially (CC-BY-NC 4.0)</strong>.</p>
-    <p style="margin:0 0 16px">Full terms v1.1: <a href="https://mscbox.com/terms.html" target="_blank" rel="noopener" style="color:var(--teal,#0094aa)">mscbox.com/terms.html</a> — also under Settings in the app.</p>
+    <p style="margin:0 0 16px">Full terms v1.2 (immutable copy): <a href="https://mscbox.com/terms/v1.2.html" target="_blank" rel="noopener" style="color:var(--teal,#0094aa)">mscbox.com/terms/v1.2.html</a> — also under Settings in the app.</p>
     <div style="display:flex;gap:10px;justify-content:flex-end">
       <button id="terms-gate-accept" class="primary" style="padding:8px 16px;border-radius:8px;border:none;background:var(--teal,#0094aa);color:#fff;font-size:13px;cursor:pointer">Accept &amp; continue</button>
     </div>
@@ -226,7 +226,7 @@
 </div>
 <script>
 (function () {
-  var TERMS_VERSION = '1.1';
+  var TERMS_VERSION = '1.2';
   try {
     if (localStorage.getItem('mscbox-terms-version') !== TERMS_VERSION) {
       var gate = document.getElementById('terms-gate');
