@@ -36,7 +36,13 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
 <div class="wrap docs-layout">
 
 <aside class="toc">
-  <div class="toc-title">Retraining Guide</div>
+  <div class="toc-title">Guides</div>
+  <a href="install.html">Installation</a>
+  <a href="influence.html">Your Influence</a>
+  <a href="retrain.html" style="color:var(--teal-bright);font-weight:600">Retraining Guide</a>
+  <a href="docker.html">Docker</a>
+  <a href="docs.html" style="margin-top:2px">&laquo; All guides</a>
+  <div class="toc-title" style="margin-top:20px">Retraining Guide</div>
   <a href="#the-workflow">The workflow</a>
   <a href="#recommended-settings-for-a-serious-run">Recommended settings for a serious run</a>
   <a href="#watching-the-run">Watching the run</a>
@@ -45,7 +51,8 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
 </aside>
 
 <main>
-<h1 id="retraining-guide-captions-settings-and-what-to-watch">Retraining Guide — captions, settings, and what to watch</h1>
+<p class="docs-sub"><a href="docs.html">&larr; All guides</a></p>
+<h2 id="retraining-guide-captions-settings-and-what-to-watch" class="docs-h2">Retraining Guide — captions, settings, and what to watch</h2>
 <p>Everything you need for a productive fine-tune run on your own library.</p>
 <h2 id="the-workflow">The workflow</h2>
 <pre><code>caption your tracks  →  Prepare &amp; tokenize  →  train adapter  →  A/B against old adapters
@@ -176,6 +183,10 @@ comparison tables later (and for the eventual docs webpage).</p>
 </tr>
 </tbody>
 </table>
+<div class="endpoint" style="margin-top:56px;display:flex;justify-content:space-between;gap:16px">
+<a href="influence.html">&larr; Your Influence</a>
+<a href="docker.html" style="text-align:right">Docker &rarr;</a>
+</div>
 </main>
 </div>
 
