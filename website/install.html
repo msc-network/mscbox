@@ -23,6 +23,8 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
       <img src="assets/mscbox-icon-square.svg" alt="mscbox icon" style="height:30px">
       <img src="assets/mscbox-dark.svg" alt="mscbox" style="height:22px">
     </a>
+    <input type="checkbox" id="nav-toggle" class="nav-check" aria-label="Toggle navigation">
+    <label for="nav-toggle" class="burger"><span></span><span></span><span></span></label>
     <div class="nav-links">
       <a href="./#features">Features</a>
       <a href="docs.html">Docs</a>
@@ -306,5 +308,6 @@ packages place it next to the app binary (the shell looks for it there, beside i
   </div>
 </footer>
 
+<script src="nav.js" defer></script>
 </body>
 </html>
