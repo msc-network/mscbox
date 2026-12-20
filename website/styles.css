@@ -216,3 +216,4 @@ footer { border-top: 1px solid var(--line); padding: 40px 0; margin-top: 40px; }
   .steps { grid-template-columns: 1fr; }
   .nav-links a:not(.btn) { display: none; }
 }
+/* pages redeploy trigger */
