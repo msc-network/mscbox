@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.2] - 2026-12-20
+
+### Fixed
+- Windows desktop shell no longer pops a console terminal for every spawned helper process (`nvidia-smi` probe, `uv` runs, Python backend candidates) — all children now start with `CREATE_NO_WINDOW`
+
 ## [0.1.1] - 2026-12-20
 
 ### Changed

@@ -37,8 +37,24 @@ const DEFAULT_PIP_SPEC: &str = "mscbox[app,ml]";
 /// so GPU machines get this as an extra index to resolve +cu builds instead
 const TORCH_CUDA_INDEX: &str = "https://download.pytorch.org/whl/cu128";
 
+/// On Windows, set CREATE_NO_WINDOW so each child process (nvidia-smi, uv,
+/// python) doesn't pop its own console terminal when spawned from this
+/// GUI-subsystem binary. No-op elsewhere.
+#[cfg(windows)]
+fn no_console(cmd: Command) -> Command {
+    use std::os::windows::process::CommandExt;
+    let mut cmd = cmd;
+    cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    cmd
+}
+
+#[cfg(not(windows))]
+fn no_console(cmd: Command) -> Command {
+    cmd
+}
+
 fn has_nvidia_gpu() -> bool {
-    Command::new("nvidia-smi")
+    no_console(Command::new("nvidia-smi"))
         .args(["--query-gpu=name", "--format=csv,noheader"])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -168,6 +184,11 @@ fn spawn_and_wait(
     }
     cmd.stdout(log_stdio(&log_path));
     cmd.stderr(log_stdio(&log_path));
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW — no terminal per backend
+    }
     let mut child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
@@ -197,7 +218,7 @@ fn quick_health(py: &Path, report: &Status) -> bool {
     // cheap check: package AND its web deps importable in this interpreter
     // (no torch import). Checking fastapi too avoids picking an interpreter
     // that only sees mscbox via a stray cwd/source tree.
-    let ok = Command::new(py)
+    let ok = no_console(Command::new(py))
         .args([
             "-c",
             "import importlib.util as u, sys; sys.exit(0 if all(u.find_spec(m) for m in ('mscbox','fastapi')) else 1)",
@@ -231,7 +252,7 @@ fn find_uv(report: &Status) -> Option<PathBuf> {
         }
     }
     // last resort: uv already on PATH (common for contributors)
-    let probe = Command::new(if cfg!(windows) { "uv.exe" } else { "uv" })
+    let probe = no_console(Command::new(if cfg!(windows) { "uv.exe" } else { "uv" }))
         .arg("--version").stdout(Stdio::null()).stderr(Stdio::null()).status();
     if let Ok(s) = probe {
         if s.success() { return Some(PathBuf::from("uv")); }
@@ -245,7 +266,7 @@ fn find_uv(report: &Status) -> Option<PathBuf> {
 
 /// run uv, forwarding interesting output lines into the status page
 fn run_uv(uv: &Path, args: &[&str], report: &Status) -> Result<(), String> {
-    let mut child = Command::new(uv)
+    let mut child = no_console(Command::new(uv))
         .args(args)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -412,7 +433,7 @@ fn resolve_backend(report: &Status) -> Option<Child> {
 
     // 3. system python with a healthy mscbox install
     for name in ["python", "python3"] {
-        if let Ok(out) = Command::new(name).arg("--version").output() {
+        if let Ok(out) = no_console(Command::new(name)).arg("--version").output() {
             if out.status.success() {
                 let py = PathBuf::from(name);
                 if quick_health(&py, report) {
