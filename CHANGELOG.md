@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Terms & License page: `docs/TERMS.md` + `website/terms.html` — as-is/no-support disclaimer, limitation of liability, copyright/responsibility clauses for training material and generated audio (no endorsement of infringement), user indemnity; linked from site footers and README
+- Terms & License page: `docs/TERMS.md` + `website/terms.html` — as-is/no-support disclaimer, limitation of liability, copyright/responsibility clauses for training material and generated audio (no endorsement of infringement), user indemnity; shown in the app under Settings, on the website (linked from all footers) and in docs + README
 - Marketing/product website (`website/`): landing page, full REST API reference at `api.html`, deployed to GitHub Pages and served live at https://mscbox.com (custom domain verified); mscbox.net acts as a backup alias that redirects to the .com domain
 - Docker support: `Dockerfile` + docs/docker.md (GPU passthrough via `--gpus all`, state volume at `/data`)
 - GitHub Actions release pipeline: pushing a `v*` tag builds Windows/Linux/macOS installers and attaches them to the GitHub release automatically
