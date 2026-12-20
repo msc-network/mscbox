@@ -14,9 +14,10 @@ to hacking on the source. Pick the path that matches you:
 ## Desktop app (recommended)
 
 The desktop app is a small native shell (~5 MB) with your taskbar icon and window.
-It does **not** bundle Python, PyTorch or the model weights — on first run it sets up
-a private environment for you using [uv](https://docs.astral.sh/uv/) (a fast Python
-package manager), then everything runs fully offline afterwards.
+It does **not** bundle Python, PyTorch or the model weights — the installer ships only a
+tiny helper, [uv](https://docs.astral.sh/uv/) (a fast Python package manager), which on
+first run downloads Python and sets up a private environment for you. You need **no other
+prerequisites**; afterwards everything runs fully offline.
 
 ### First run
 
@@ -178,8 +179,10 @@ npm install                       # once — pulls @tauri-apps/cli
 npx tauri build                   # NSIS .exe / .deb per platform
 ```
 
-Artifacts land in `desktop/src-tauri/target/release/bundle/`. Code signing and the
-bundled-`uv` resource are release-stage concerns (see Roadmap).
+Artifacts land in `desktop/src-tauri/target/release/bundle/`. The vendored
+`src-tauri/uv.exe` is declared under `bundle.resources` in `tauri.conf.json`, so NSIS / `.deb`
+packages place it next to the app binary (the shell looks for it there, beside it in a
+`resources/` folder, or on PATH). Code signing remains a release-stage concern.
 
 ### Project conventions
 

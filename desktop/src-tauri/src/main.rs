@@ -194,11 +194,13 @@ fn spawn_and_wait(
 }
 
 fn quick_health(py: &Path, report: &Status) -> bool {
-    // cheap check: package importable in this interpreter (no torch import)
+    // cheap check: package AND its web deps importable in this interpreter
+    // (no torch import). Checking fastapi too avoids picking an interpreter
+    // that only sees mscbox via a stray cwd/source tree.
     let ok = Command::new(py)
         .args([
             "-c",
-            "import importlib.util as u, sys; sys.exit(0 if u.find_spec('mscbox') else 1)",
+            "import importlib.util as u, sys; sys.exit(0 if all(u.find_spec(m) for m in ('mscbox','fastapi')) else 1)",
         ])
         .stdout(Stdio::null())
         .stderr(Stdio::null())
