@@ -131,7 +131,7 @@ def suggest_caption(path: str | Path, engine: str = "clap",
 # Optional heavyweight engine: MOSS-Audio-4B free-form captions.
 # Generates a natural-language description (genre, mood, instrumentation,
 # tempo feel, production) instead of picking from the fixed phrase list above.
-# ~8 GB weights, downloaded on first use; several seconds per track on GPU.
+# ~10 GB weights, downloaded on first use; roughly 30-60 s per track on GPU.
 # ---------------------------------------------------------------------------
 
 MOSS_MODEL_ID = "OpenMOSS-Team/MOSS-Audio-4B-Instruct"
@@ -171,9 +171,18 @@ def _get_moss():
     from .moss.modeling_moss_audio import MossAudioModel
     from .moss.processing_moss_audio import MossAudioProcessor
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    model = MossAudioModel.from_pretrained(
-        MOSS_MODEL_ID, trust_remote_code=True, torch_dtype="auto",
-        device_map=device)
+    # transformers v5 defaults to compiled hub "kernels" (rotary, activation…)
+    # whose lazy loading verifies publisher trust via the HF API — which fails
+    # outright on rate limits. MOSS runs fine on native torch paths, so ask
+    # for no kernels; fall back for older transformers that lack the kwarg.
+    try:
+        model = MossAudioModel.from_pretrained(
+            MOSS_MODEL_ID, trust_remote_code=True, torch_dtype="auto",
+            device_map=device, use_kernels=False)
+    except (TypeError, ValueError):
+        model = MossAudioModel.from_pretrained(
+            MOSS_MODEL_ID, trust_remote_code=True, torch_dtype="auto",
+            device_map=device)
     model.eval()
     proc = MossAudioProcessor.from_pretrained(MOSS_MODEL_ID, trust_remote_code=True)
     _MOSS = (model, proc)

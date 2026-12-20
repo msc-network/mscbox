@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 - Auto-captioning now **persists its suggested phrases as keyword tags** on each track (previously computed and discarded). Tags feed the prompt-helper chips and appear in caption exports. "Auto-caption all" targets any included track missing a caption *or* tags, so existing libraries can be backfilled with one click
 
+### Fixed
+- MOSS caption engine works end-to-end under **transformers v5**: vendored model code patched for the v5 Whisper-encoder return-type change and for v5's generation loop (each decode step passes the growing full sequence, so the audio-token mask is now extended to match inside `forward`). Model also loads with `use_kernels=False`, avoiding HF-API publisher-trust checks that fail outright under rate limits
+
 ### Added
 - Caption export/import in the Library toolbar: **Export captions** downloads every caption and tag as a portable JSON file (keyed by content hash, with filename for humans); **Import captions** re-applies it to matching tracks after a library reset or on another machine — hashes are authoritative, filenames are the fallback, and you choose overwrite-vs-fill-blanks at import time
 - `docs/FEATURE_IDEAS.md` — running wishlist so good ideas stop getting lost between sessions
