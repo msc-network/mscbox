@@ -2,9 +2,10 @@
 # Pushing e.g. `v0.1.1` creates (or updates) the GitHub release and attaches
 # all installers: NSIS .exe (Windows), .deb/.AppImage (Linux), .dmg (macOS).
 #
-# The Windows job uses the vendored desktop/src-tauri/uv.exe; unix jobs
-# download the matching `uv` binary first so the bundled-app zero-prerequisite
-# first-run experience works on every OS.
+# The first job ensures a release exists for the tag; every platform job then
+# builds with `tauri build` directly and uploads its bundle artifacts with
+# `gh release upload --clobber` (idempotent on re-runs). tauri-action is not
+# used because it cannot locate artifacts when building with --target.
 
 name: release builds
 
@@ -16,25 +17,42 @@ permissions:
   contents: write
 
 jobs:
+  create-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ensure a GitHub release exists for this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$GITHUB_REF_NAME"
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" \
+              --title "mscbox ${tag#v}" \
+              --notes "See [CHANGELOG.md](https://github.com/msc-network/mscbox/blob/main/CHANGELOG.md) for details. The Windows installer needs no prerequisites; on first start mscbox downloads its Python runtime and ML stack once, then works offline."
+          fi
+
   build:
+    needs: create-release
     strategy:
       fail-fast: false
       matrix:
         include:
           - platform: ubuntu-22.04
-            args: ""
+            triple: ""
           - platform: windows-latest
-            args: ""
+            triple: ""
           - platform: macos-latest
-            args: "--target aarch64-apple-darwin"
+            triple: aarch64-apple-darwin
           - platform: macos-latest
-            args: "--target x86_64-apple-darwin"
-
+            triple: x86_64-apple-darwin
     runs-on: ${{ matrix.platform }}
     steps:
       - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
         with:
-          fetch-depth: 0
+          targets: ${{ matrix.triple }}
 
       - name: Install Linux system dependencies
         if: startsWith(matrix.platform, 'ubuntu')
@@ -44,12 +62,19 @@ jobs:
             curl wget file libxdo-dev libssl-dev libayatana-appindicator3-dev \
             librsvg2-dev
 
-      - name: Provide a platform `uv` binary for unix builds
-        if: "!startsWith(matrix.platform, 'windows')"
+      # Bundle a platform `uv` binary as a Tauri resource so the packaged app
+      # can install its Python environment with zero prerequisites on first run.
+      - name: Provide a platform `uv` binary
+        if: matrix.triple != '' || startsWith(matrix.platform, 'ubuntu') || startsWith(matrix.platform, 'windows')
+        shell: bash
+        env:
+          TRIPLE: ${{ matrix.triple }}
         run: |
-          case "${{ matrix.platform }}" in
-            ubuntu*) asset="uv-x86_64-unknown-linux-gnu.tar.gz" ;;
-            macos*)  asset="uv-aarch64-apple-darwin.tar.gz" ;;
+          case "${TRIPLE:-${RUNNER_OS}}" in
+            Linux|ubuntu*)       asset="uv-x86_64-unknown-linux-gnu.tar.gz" ;;
+            aarch64-apple-darwin) asset="uv-aarch64-apple-darwin.tar.gz" ;;
+            x86_64-apple-darwin)  asset="uv-x86_64-apple-darwin.tar.gz" ;;
+            Windows|windows*)     exit 0 ;;  # uv.exe is vendored in the repo
           esac
           curl -fsSL "https://github.com/astral-sh/uv/releases/latest/download/$asset" | tar xz
           # the binary lives inside a <triple>/ subfolder in the archive
@@ -60,14 +85,31 @@ jobs:
         run: npm ci
         working-directory: desktop
 
-      - uses: tauri-apps/tauri-action@v0
+      - name: Build desktop app
+        shell: bash
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        with:
-          projectPath: desktop
-          tagName: ${{ github.ref_name }}
-          releaseName: "mscbox ${{ github.ref_name }}"
-          releaseBody: "See [CHANGELOG.md](https://github.com/msc-network/mscbox/blob/main/CHANGELOG.md) for details. The Windows installer needs no prerequisites; on first start mscbox downloads its Python runtime and ML stack once, then works offline."
-          releaseDraft: false
-          prerelease: false
-          args: ${{ matrix.args }}
+          TRIPLE: ${{ matrix.triple }}
+        run: |
+          cd desktop
+          if [ -n "$TRIPLE" ]; then
+            npm run tauri build -- --target "$TRIPLE"
+          else
+            npm run tauri build
+          fi
+
+      - name: Upload installers to the release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TRIPLE: ${{ matrix.triple }}
+        run: |
+          base="desktop/src-tauri/target"
+          [ -n "$TRIPLE" ] && base="$base/$TRIPLE"
+          shopt -s nullglob
+          case "${{ matrix.platform }}" in
+            ubuntu*)  assets=("$base"/release/bundle/deb/*.deb "$base"/release/bundle/appimage/*.AppImage) ;;
+            windows*) assets=("$base"/release/bundle/nsis/*-setup.exe) ;;
+            macos*)   assets=("$base"/release/bundle/dmg/*.dmg) ;;
+          esac
+          echo "Uploading: ${assets[*]}"
+          gh release upload "${GITHUB_REF_NAME}" "${assets[@]}" --clobber
