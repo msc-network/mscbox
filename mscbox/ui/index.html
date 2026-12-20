@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>mscbox</title>
+<link rel="icon" type="image/svg+xml" href="/ui/favicon.svg">
+<link rel="alternate icon" href="/ui/favicon.ico">
+<link rel="apple-touch-icon" href="/ui/apple-touch-icon.png">
+<link rel="manifest" href="/ui/site.webmanifest">
+<link rel="stylesheet" href="/ui/style.css">
+</head>
+<body>
+<header>
+  <h1><img src="/ui/mscbox-wordmark.svg" alt="mscbox" class="logo"></h1>
+  <div id="lib-stats" class="muted">loading…</div>
+</header>
+
+<nav>
+  <a href="#/library"><button id="tab-library" class="tab active">Library &amp; Captions</button></a>
+  <a href="#/train"><button id="tab-train" class="tab">Train</button></a>
+  <a href="#/generate"><button id="tab-generate" class="tab">Generate</button></a>
+  <a href="#/settings"><button id="tab-settings" class="tab">Settings</button></a>
+</nav>
+
+<main>
+  <!-- Library / captioning view -->
+  <section id="view-library">
+    <div class="toolbar">
+      <button id="btn-load-folder" title="Scan a music folder into the library">📁 Load folder…</button>
+      <button id="btn-autocap" title="Suggest captions for all untagged tracks (editable afterwards)">✨ Auto-caption untagged</button>
+      <button id="btn-clearcaps" class="subtle" title="Clear the caption of every track">🧹 Clear captions</button>
+      <input id="filter" type="search" placeholder="Filter by title, artist, path…">
+      <label class="checkbox"><input type="checkbox" id="only-untagged"> only untagged</label>
+      <label class="checkbox"><input type="checkbox" id="show-removed"> show removed (<span id="removed-count">0</span>)</label>
+      <span id="save-status" class="muted"></span>
+    </div>
+    <div id="scan-panel" hidden>
+      <label>Music folder
+        <input id="scan-folder" type="text" placeholder="e.g. D:\Music\My Releases">
+      </label>
+      <label class="checkbox"><input type="checkbox" id="scan-restore"> bring back removed tracks</label>
+      <button id="btn-scan">Scan folder</button>
+      <span id="scan-status" class="muted"></span>
+    </div>
+    <table id="track-table">
+      <thead><tr>
+        <th class="col-act" title="Auto-caption · clear caption · preview · remove"></th>
+        <th class="col-title">Track</th>
+        <th class="col-dur">Dur</th>
+        <th>Caption (used as training text)</th>
+      </tr></thead>
+      <tbody id="track-body"></tbody>
+    </table>
+  </section>
+
+  <!-- Training / adapter library view -->
+  <section id="view-train" hidden>
+    <div class="train-panel">
+      <h2>Fine-tune on your clips</h2>
+      <p class="muted">Trains a small LoRA adapter on the prepared, tokenized clip set.
+         Captions come from your Library tab. Prepare &amp; tokenize first if needed.</p>
+      <div id="dataset-status" class="muted">loading dataset status…</div>
+      <div class="train-form">
+        <button id="btn-prepare" title="Normalize, slice, and cache EnCodec tokens for all included tracks">Prepare &amp; tokenize library</button>
+      </div>
+      <pre id="prep-log" hidden></pre>
+      <p id="base-model-hint" class="muted small" hidden></p>
+      <div class="train-form">
+        <label>Adapter name
+          <input id="train-name" type="text" placeholder="e.g. antikue-v1">
+        </label>
+        <label>Steps <input id="train-steps" type="number" min="10" value="500"></label>
+        <label>LR <input id="train-lr" type="number" step="0.00005" min="0.00001" max="0.01" value="0.0003"></label>
+        <label>Rank <input id="train-rank" type="number" min="2" max="64" step="2" value="8"></label>
+        <label>Batch <input id="train-batch" type="number" min="1" max="32" value="4"></label>
+        <label>Base model
+          <select id="train-base">
+            <option value="small">musicgen-small</option>
+            <option value="medium">musicgen-medium</option>
+          </select>
+        </label>
+        <button id="btn-train">Start training</button>
+      </div>
+      <div id="train-status" class="muted"></div>
+      <pre id="train-log" hidden></pre>
+    </div>
+    <div class="adapter-panel">
+      <h2>Adapters</h2>
+      <table id="adapter-table">
+        <thead><tr><th>Name</th><th>Steps</th><th>Clips</th><th>Created</th><th></th></tr></thead>
+        <tbody id="adapter-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Generation view -->
+  <section id="view-generate" hidden>
+    <div class="gen-panel">
+      <label>Prompt</label>
+      <textarea id="prompt" rows="3" placeholder="e.g. dusty analog synthwave, slow arpeggios, tape hiss"></textarea>
+      <div id="prompt-chips" class="chips" title="Click a phrase to add it to the prompt (built from your library captions &amp; tags)"></div>
+      <div class="gen-controls">
+        <label>Adapter
+          <select id="adapter-select"><option value="">Base model</option></select>
+        </label>
+      </div>
+      <details class="advanced">
+        <summary>Advanced sampling</summary>
+        <div class="adv-grid">
+          <label>Temperature <span id="temp-label">1.00</span>
+            <button type="button" class="info" aria-label="What does temperature do?" data-pop="pop-temp">
+              <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="7.2" y="7" width="1.6" height="4.6" rx="0.8" fill="currentColor"/><circle cx="8" cy="4.7" r="1.1" fill="currentColor"/></svg>
+            </button>
+            <div id="pop-temp" class="info-pop" hidden>How random each sampled note is.<br><b>Low (0.6–0.8):</b> safer, more consistent output that sticks close to your training material — good for extending a clip you already like.<br><b>High (1.2–1.5):</b> more varied and experimental, but can drift off-style or wander.</div>
+            <input id="temperature" type="range" min="0.5" max="1.5" step="0.05" value="1">
+          </label>
+          <label>Prompt adherence (CFG) <span id="cfg-label">3.0</span>
+            <button type="button" class="info" aria-label="What does prompt adherence do?" data-pop="pop-cfg">
+              <svg width="14" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="7.2" y="7" width="1.6" height="4.6" rx="0.8" fill="currentColor"/><circle cx="8" cy="4.7" r="1.1" fill="currentColor"/></svg>
+            </button>
+            <div id="pop-cfg" class="info-pop" hidden>How strictly the model follows your prompt text.<br><b>Low (1–2):</b> looser reading — lets the learned style from your adapter take over; better when you want “more music like mine”.<br><b>High (5–7):</b> literal adherence to every word in the prompt; useful for specific ideas, but long prompts can sound forced or noisy at very high values.</div>
+            <input id="cfg-coef" type="range" min="1" max="7" step="0.5" value="3">
+          </label>
+          <label>Seed (blank = random)
+            <input id="seed" type="number" min="0" placeholder="random" title="Reuse a seed to get back close to an earlier clip — e.g. gen 30s with a good seed, then extend it to a longer version.">
+          </label>
+        </div>
+        <div class="preset-row">
+          <button id="btn-save-settings" type="button">Save settings…</button>
+          <button id="btn-load-settings" type="button">Load settings…</button>
+          <input id="settings-file" type="file" accept=".json,application/json" hidden>
+          <span class="muted small">saves prompt, adapter, duration &amp; sampling as a JSON file you can keep alongside your music</span>
+        </div>
+      </details>
+      <div class="gen-controls">
+        <label>Duration <span id="dur-label">0:15</span></label>
+        <input id="duration" type="range" min="5" max="600" step="5" value="15">
+        <button id="btn-generate">Generate</button>
+        <button id="btn-cancel-gen" hidden title="Stop the running generation">■ Stop</button>
+      </div>
+      <div id="extend-banner" hidden>
+        <span id="extend-label"></span>
+        <button id="btn-clear-extend" type="button" title="Stop extending and generate fresh instead">✕ stop extending</button>
+      </div>
+      <div id="gen-status" class="muted"></div>
+      <audio id="gen-audio" controls hidden></audio>
+    </div>
+    <div class="adapter-panel">
+      <h2>Recent generations</h2>
+      <table id="history-table">
+        <thead><tr><th class="col-inc"></th><th>Prompt</th><th>Adapter</th><th class="col-dur">Dur</th></tr></thead>
+        <tbody id="history-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Settings view -->
+  <section id="view-settings" hidden>
+    <div class="train-panel">
+      <h2>Settings</h2>
+      <p class="muted">Preferences are stored on the server and used as defaults across the app.</p>
+      <label style="display:block;margin:10px 0;color:var(--muted);font-size:12.5px">
+        Default base model
+        <select id="set-base" style="margin-left:8px;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:7px 10px;border-radius:6px;font-size:13.5px">
+          <option value="small">musicgen-small</option>
+          <option value="medium">musicgen-medium</option>
+        </select>
+      </label>
+      <p class="muted small" id="set-base-help"></p>
+    </div>
+  </section>
+</main>
+
+<script src="/ui/app.js"></script>
+</body>
+</html>

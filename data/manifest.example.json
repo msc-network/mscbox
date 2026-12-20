@@ -1,0 +1,59 @@
+{
+  "schema_version": 1,
+  "library_root": "/path/to/your/music",
+  "generated_at": "2026-12-19T15:36:45+0000",
+  "track_count": 3,
+  "tracks": [
+    {
+      "path": "/path/to/your/music/Release One/01 - Artist - Track Title.wav",
+      "relpath": "Release One/01 - Artist - Track Title.wav",
+      "size_bytes": 53594018,
+      "duration_s": 303.8,
+      "sample_rate": 44100,
+      "channels": 2,
+      "bit_depth": 16,
+      "codec": "pcm_s16le",
+      "catalog_code": null,
+      "artist": "Artist",
+      "title": "Track Title",
+      "tags": [],
+      "caption": "gritty ambient techno, pulsing bassline, sparse percussion",
+      "included": true,
+      "content_hash": "8c01b8b16fccf09a"
+    },
+    {
+      "path": "/path/to/your/music/Sketches/idea_04.wav",
+      "relpath": "Sketches/idea_04.wav",
+      "size_bytes": 21919250,
+      "duration_s": 124.2,
+      "sample_rate": 48000,
+      "channels": 2,
+      "bit_depth": 24,
+      "codec": "pcm_s24le",
+      "catalog_code": null,
+      "artist": null,
+      "title": "idea_04",
+      "tags": [],
+      "caption": null,
+      "included": true,
+      "content_hash": "a3fd8dfc663e7159"
+    },
+    {
+      "path": "/path/to/your/music/Sketches/copy of idea_04.wav",
+      "relpath": "Sketches/copy of idea_04.wav",
+      "size_bytes": 21919250,
+      "duration_s": 124.2,
+      "sample_rate": 48000,
+      "channels": 2,
+      "bit_depth": 24,
+      "codec": "pcm_s24le",
+      "catalog_code": null,
+      "artist": null,
+      "title": "copy of idea_04",
+      "tags": ["dup_of:Sketches/idea_04.wav"],
+      "caption": null,
+      "included": false,
+      "content_hash": "a3fd8dfc663e7159"
+    }
+  ]
+}

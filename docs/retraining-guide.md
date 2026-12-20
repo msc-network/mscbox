@@ -1,0 +1,92 @@
+# Retraining Guide — captions, settings, and what to watch
+
+Everything you need for a productive fine-tune run on your own library.
+
+## The workflow
+
+```
+caption your tracks  →  Prepare & tokenize  →  train adapter  →  A/B against old adapters
+   (Library tab)         (Train tab button)       (Train tab)        (Generate tab)
+```
+
+### ⚠️ Caption changes need a re-prepare
+
+Training does **not** read captions live from the library manifest. At prepare time, each
+training segment gets a *snapshot* of its caption (`caption_source` in `data/clips/clips.json`).
+If you edit captions after preparing, the edits won't reach training until you run
+**"Prepare & tokenize library"** again.
+
+Good news: that's cheap. The audio token cache is keyed per clip content, so re-preparing
+mainly re-slices and refreshes the index — a few minutes for ~100 tracks, not a full re-encode.
+
+**Rule of thumb: tag → prepare → train. Any time captions change in between, prepare again.**
+
+### What "prepare" actually does
+
+1. Normalises every included track (EBU R128, −16 LUFS) and resamples to 32 kHz
+2. Slices into ~30 s training segments (`data/clips/`)
+3. Caches EnCodec tokens per segment (`data/tokens/`) — skipped when already cached
+
+All MusicGen sizes (small/medium) share the same 32 kHz tokenizer, so a token cache built on
+one base model works for the other without re-preparing.
+
+## Recommended settings for a serious run
+
+Assuming ~90+ tracks / several hundred segments and one RTX 4090:
+
+| Setting | Value | Why |
+|---|---|---|
+| Steps | **~2000** | ~11 full passes over the dataset. 500 steps ≈ under 3 passes — usually not enough to move loss meaningfully |
+| Rank | **16** | Doubles style capacity vs 8; still small. Go 32 only if 16 proves too limited (overfits faster) |
+| LR | **0.0002–0.0003** | No big change needed for longer runs |
+| Batch | **4** on musicgen-small | Safe VRAM-wise; use **2** if you switch the base model to medium |
+| Name | new version, e.g. `antikue-v2` | Keeps old adapters selectable so you can A/B in Generate |
+
+### Base model: small vs medium
+
+- **small** — fast to train and generate; ~30 s context; long clips can start losing focus
+  after ~15–20 s.
+- **medium** — noticeably better long-form coherence; slower everywhere, first use downloads
+  ~2.5 GB from Hugging Face.
+
+Adapters remember which base model they trained on and always load on it. The Train tab's
+base-model dropdown defaults to your Settings-page preference.
+
+### Time expectations
+
+Rough scale on a 4090: 500 steps is tens of minutes; **2000 steps ≈ 1–2 hours**. Long runs
+are fine to leave going — the UI reattaches to running jobs after a refresh, and Stop cancels
+cleanly (nothing half-written lands in your output folder).
+
+## Watching the run
+
+The live log prints step + loss every few steps. What's healthy:
+
+- **Healthy:** loss drifts below ~2.9 and trends downward over hundreds of steps.
+- **Too fast (< ~2.5, sinking early):** memorising — consider fewer steps or lower rank next time.
+- **Flat again after a big run:** the signal may be weak — check uncaptioned clips (they train
+  as unconditional data), inconsistent captions, or whether your material is too diverse for
+  one adapter to characterise.
+
+Every finished adapter records its settings and loss curve (`adapters/<name>/metadata.json`):
+base model, rank/alpha, lr, steps, batch, clip count, first/last-10 losses — useful for
+comparison tables later (and for the eventual docs webpage).
+
+## Evaluating a new adapter
+
+1. In Generate, pick the same prompt with **Base model** and with the new adapter, low CFG —
+   the difference is the adapter's contribution ([see Your Influence](your-influence.md)).
+2. Compare v1 vs v2 on identical prompts/seeds (reuse button or seed field) to judge whether
+   better captions / more steps actually helped.
+3. Judge long-form behaviour around the 10–20 s mark — that's where small-model drift shows;
+   if it's still bad at 30 s+, medium is worth a run.
+
+## Troubleshooting quick list
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| Loss flat on first run | Too few steps / samples seen | Longer run (see settings above) |
+| Caption edits "ignored" | Prepared before editing | Re-run Prepare & tokenize, then train |
+| Output ignores prompt wording | CFG too low with strong style bias | Raise prompt adherence (CFG) |
+| Clips lose focus ~10–15 s in | small-model context limits | Train/use medium; or keep clips ≤ 30 s and chain with ⤳ Extend |
+| Extended clip sounds nothing like source | Seed changed between runs | Keep the seed when extending for prefix-stable results |

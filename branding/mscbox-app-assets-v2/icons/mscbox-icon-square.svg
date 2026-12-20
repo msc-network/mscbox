@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1254" height="1254" viewBox="0 0 1254 1254">
+<title>mscbox waveform cube</title>
+<rect width="1254" height="1254" fill="#0094AA"/>
+<g fill="#FFFFFF">
+  <path d="M627 133 L1024 362 L627 591 L230 362 Z"/>
+  <path d="M214 380 L616 612 L616 1097 L214 865 Z"/>
+  <path d="M638 612 L1040 380 L1040 865 L638 1097 Z"/>
+</g>
+<g fill="#0094AA">
+  <rect x="240" y="706" width="60" height="84" rx="30"/>
+  <rect x="330" y="652" width="60" height="190" rx="30"/>
+  <rect x="420" y="589" width="60" height="305" rx="30"/>
+  <rect x="510" y="778" width="60" height="168" rx="30"/>
+  <rect x="684" y="696" width="60" height="250" rx="30"/>
+  <rect x="774" y="574" width="60" height="320" rx="30"/>
+  <rect x="864" y="657" width="60" height="185" rx="30"/>
+  <rect x="954" y="720" width="60" height="70" rx="30"/>
+</g>
+</svg>

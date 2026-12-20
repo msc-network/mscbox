@@ -1,0 +1,760 @@
+"""Local web service powering the desktop-app experience.
+
+Runs a small FastAPI server on localhost exposing:
+  * library browsing / curation (manifest read + caption/tag/include edits)
+  * music generation jobs (lazy-loaded MusicGen, background worker thread)
+  * the bundled UI (static files in mscbox/ui/)
+
+Start with:  mscbox serve [--port 8765]
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+import uuid
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from . import paths
+
+UI_DIR = Path(__file__).parent / "ui"
+
+
+class TrackUpdate(BaseModel):
+    caption: str | None = None
+    tags: list[str] | None = None
+    included: bool | None = None
+
+
+class JobCancelled(Exception):
+    """Raised inside the audiocraft progress callback to abort a generation."""
+
+
+class GenerateRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=500)
+    duration_s: float = Field(default=10.0, ge=2.0, le=600.0)  # up to 10 minutes
+    adapter: str | None = None  # name from the adapter library; null = base model
+    temperature: float = Field(default=1.0, ge=0.5, le=1.5)
+    cfg_coef: float = Field(default=3.0, ge=1.0, le=8.0)  # prompt adherence
+    seed: int | None = Field(default=None, ge=0)  # null = random; reuse a seed to regenerate similar output
+    base_model: str | None = None  # "small"/"medium" — ignored when an adapter pins its own base
+    extend_from: str | None = None  # filename in the output dir to continue from (audio continuation)
+
+
+class TrainRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80, pattern=r"^[\w .-]+$")
+    base_model: str = "small"
+    steps: int = Field(default=500, ge=10, le=100_000)
+    lr: float = Field(default=1e-4, gt=0.0, lt=0.01)
+    rank: int = Field(default=8, ge=2, le=64)
+    batch_size: int = Field(default=4, ge=1, le=32)
+
+
+class ScanRequest(BaseModel):
+    folder: str = Field(min_length=1)
+    restore_removed: bool = False
+
+
+class SettingsUpdate(BaseModel):
+    base_model: str | None = None
+
+
+def create_app(manifest_path: str | Path | None = None,
+               output_dir: str | Path | None = None) -> FastAPI:
+    app = FastAPI(title="mscbox", docs_url=None, redoc_url=None)
+    # paths resolve via mscbox.paths (MSCBOX_HOME / checkout / platform dir);
+    # explicit args only exist for tests and unusual layouts
+    manifest_path = Path(manifest_path) if manifest_path else paths.manifest_path()
+    output_dir = Path(output_dir) if output_dir else paths.generated_dir()
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    # models_cached[(adapter or "base")] -> loaded MusicGen; train_job tracks the
+    # single allowed concurrent training run (one GPU, keep it simple).
+    settings_path = manifest_path.parent / "settings.json"
+    state = {"manifest": None, "models_cached": {}, "jobs": {}, "cancel_events": {},
+             "train_busy": False, "prep_busy": False, "cap_busy": False,
+             "settings": {"base_model": "small"}}
+    try:
+        if settings_path.exists():
+            loaded = json.loads(settings_path.read_text(encoding="utf-8"))
+            state["settings"].update({k: v for k, v in loaded.items()
+                                      if k in ("base_model",)})
+    except (OSError, json.JSONDecodeError):
+        pass
+    jobs_lock = threading.Lock()
+
+    # ---- helpers ----------------------------------------------------------
+    def _load_manifest() -> dict:
+        from .dataset import load_manifest
+        if not manifest_path.exists():
+            raise HTTPException(404, "No manifest yet — run `mscbox scan <folder>` first")
+        return load_manifest(manifest_path)
+
+    def _save_manifest(manifest: dict) -> None:
+        from .dataset import save_manifest, TrackEntry
+        entries = [TrackEntry(**t) for t in manifest["tracks"]]
+        save_manifest(manifest_path, manifest["library_root"], entries)
+
+    # ---- API: library ------------------------------------------------------
+    @app.get("/api/manifest")
+    def get_manifest():
+        state["manifest"] = _load_manifest()
+        m = state["manifest"]
+        return {
+            "library_root": m["library_root"],
+            "track_count": len(m["tracks"]),
+            "tracks": [
+                {
+                    "index": i,
+                    "relpath": t["relpath"],
+                    "artist": t.get("artist"),
+                    "title": t.get("title"),
+                    "duration_s": t.get("duration_s"),
+                    "sample_rate": t.get("sample_rate"),
+                    "tags": t.get("tags") or [],
+                    "caption": t.get("caption"),
+                    "included": t.get("included", True),
+                }
+                for i, t in enumerate(m["tracks"])
+            ],
+            "prepared_sources": _prepared_sources(),
+        }
+
+    def _prepared_sources() -> list[str]:
+        """Source relpaths that already have prepared clips (for status flags)."""
+        idx = paths.clips_index()
+        if not idx.exists():
+            return []
+        try:
+            return sorted({c["source_relpath"] for c in
+                           json.loads(idx.read_text(encoding="utf-8"))["clips"]})
+        except (json.JSONDecodeError, KeyError):
+            return []
+
+    @app.get("/api/status")
+    def get_status():
+        """Dataset status: library curation counts + clip/token cache state."""
+        tokens_dir = paths.tokens_dir()
+        out = {"tracks": 0, "included": 0, "removed": 0,
+               "clips": None, "tokens_cached": 0, "prepare_stale": False}
+        try:
+            m = _load_manifest()
+        except HTTPException:
+            return out
+        tracks = m["tracks"]
+        out["tracks"] = len(tracks)
+        out["included"] = sum(1 for t in tracks if t.get("included", True))
+        out["removed"] = out["tracks"] - out["included"]
+
+        idx = paths.clips_index()
+        prepared = set(_prepared_sources())
+        if idx.exists():
+            try:
+                ci = json.loads(idx.read_text(encoding="utf-8"))
+                out["clips"] = {"clip_count": ci.get("clip_count", 0),
+                                "generated_at": ci.get("generated_at")}
+            except json.JSONDecodeError:
+                pass
+        # Stale if any included track has no clips, or the clip index predates
+        # manifest edits (captions/removals changed after preparing).
+        included_now = {t["relpath"] for t in tracks if t.get("included", True)}
+        missing = included_now - prepared
+        out["prepare_stale"] = bool(missing) or (
+            idx.exists() and manifest_path.stat().st_mtime > idx.stat().st_mtime)
+        out["tokens_cached"] = len(list(tokens_dir.glob("*.npy"))) if tokens_dir.is_dir() else 0
+        return out
+
+    # ---- API: folder scan -----------------------------------------------------
+    def _run_scan(job_id: str, req: ScanRequest):
+        from .dataset import merge_entries, load_manifest, save_manifest, scan_library
+        try:
+            with jobs_lock:
+                state["jobs"][job_id]["status"] = "scanning"
+            entries = scan_library(req.folder)
+            if not entries:
+                raise ValueError(f"No audio files found in {req.folder}")
+            old_tracks: list[dict] = []
+            if manifest_path.exists():
+                old_tracks = load_manifest(manifest_path)["tracks"]
+            entries, stats = merge_entries(old_tracks, entries,
+                                           restore_removed=req.restore_removed)
+            save_manifest(manifest_path, req.folder, entries)
+            with jobs_lock:
+                state["jobs"][job_id].update(
+                    status="done", metadata={**stats, "total": len(entries)})
+        except Exception as e:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+
+    @app.post("/api/scan")
+    def start_scan(req: ScanRequest):
+        folder = Path(req.folder)
+        if not folder.is_dir():
+            raise HTTPException(400, f"Not a directory: {req.folder}")
+        job_id = uuid.uuid4().hex[:8]
+        with jobs_lock:
+            state["jobs"][job_id] = {"status": "queued", "kind": "scan",
+                                     "folder": req.folder, "log": []}
+        threading.Thread(target=_run_scan, args=(job_id, req), daemon=True).start()
+        return {"job_id": job_id}
+
+    # ---- API: prepare + tokenize ----------------------------------------------
+    def _run_prepare(job_id: str):
+        from .prepare import prepare_library
+        from .training import tokenize_clips
+
+        log: list[str] = []
+
+        def progress(msg: str):
+            log.append(msg)
+            if len(log) > 2000:
+                del log[:500]
+            with jobs_lock:
+                state["jobs"][job_id]["log"] = list(log[-15:])
+
+        try:
+            with jobs_lock:
+                state["jobs"][job_id]["status"] = "preparing"
+                state["prep_busy"] = True
+            manifest = _load_manifest()
+            result = prepare_library(manifest["tracks"], out_root=str(paths.clips_dir()),
+                                     segment_s=30.0, progress=progress)
+            with jobs_lock:
+                state["jobs"][job_id]["status"] = "tokenizing"
+            tok = tokenize_clips(progress=progress)
+            with jobs_lock:
+                state["jobs"][job_id].update(
+                    status="done",
+                    metadata={"clip_count": result.get("clip_count", 0), **tok})
+        except Exception as e:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+        finally:
+            with jobs_lock:
+                state["prep_busy"] = False
+
+    @app.post("/api/prepare")
+    def start_prepare():
+        if not manifest_path.exists():
+            raise HTTPException(409, "No manifest yet — load a folder first")
+        with jobs_lock:
+            if state["prep_busy"]:
+                raise HTTPException(409, "Prepare is already running")
+        job_id = uuid.uuid4().hex[:8]
+        with jobs_lock:
+            state["jobs"][job_id] = {"status": "queued", "kind": "prepare",
+                                     "log": []}
+        threading.Thread(target=_run_prepare, args=(job_id,), daemon=True).start()
+        return {"job_id": job_id}
+
+    # ---- API: auto-captioning ---------------------------------------------------
+    @app.post("/api/tracks/{index}/auto-caption")
+    def auto_caption_track(index: int):
+        from .captioning import suggest_caption
+        manifest = _load_manifest()
+        if index < 0 or index >= len(manifest["tracks"]):
+            raise HTTPException(404, "Track not found")
+        track = manifest["tracks"][index]
+        try:
+            result = suggest_caption(track["path"])
+        except Exception as e:
+            raise HTTPException(500, f"Auto-caption failed: {e}")
+        if result["caption"]:
+            track["caption"] = result["caption"]
+            _save_manifest(manifest)
+        return {"ok": True, "caption": result["caption"], "tags": result["tags"]}
+
+    def _run_auto_caption_all(job_id: str):
+        from .captioning import suggest_caption
+        log: list[str] = []
+        try:
+            with jobs_lock:
+                state["jobs"][job_id]["status"] = "captions"
+                state["cap_busy"] = True
+            manifest = _load_manifest()
+            targets = [t for t in manifest["tracks"]
+                       if t.get("included", True) and not t.get("caption")]
+            log.append(f"{len(targets)} untagged included track(s)")
+            done = failed = 0
+            for n, track in enumerate(targets, 1):
+                try:
+                    result = suggest_caption(track["path"])
+                    if result["caption"]:
+                        track["caption"] = result["caption"]
+                        done += 1
+                        log.append(f"[{n}/{len(targets)}] {track['relpath']} -> {result['caption']}")
+                except Exception as e:
+                    failed += 1
+                    log.append(f"[{n}/{len(targets)}] ! {Path(track['relpath']).name}: {e}")
+                if n % 5 == 0 or n == len(targets):
+                    _save_manifest(manifest)  # checkpoint progress
+            with jobs_lock:
+                state["jobs"][job_id].update(
+                    status="done", metadata={"captioned": done, "failed": failed,
+                                             "total": len(targets)})
+        except Exception as e:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+        finally:
+            with jobs_lock:
+                state["cap_busy"] = False
+
+    @app.post("/api/auto-caption-all")
+    def auto_caption_all():
+        if not manifest_path.exists():
+            raise HTTPException(409, "No manifest yet — load a folder first")
+        with jobs_lock:
+            if state.get("cap_busy"):
+                raise HTTPException(409, "Auto-captioning is already running")
+        job_id = uuid.uuid4().hex[:8]
+        with jobs_lock:
+            state["jobs"][job_id] = {"status": "queued", "kind": "caption",
+                                     "log": []}
+        threading.Thread(target=_run_auto_caption_all, args=(job_id,), daemon=True).start()
+        return {"job_id": job_id}
+
+    # ---- API: native folder picker ----------------------------------------------
+    def _run_pick_folder(job_id: str):
+        try:
+            with jobs_lock:
+                state["jobs"][job_id]["status"] = "picking"
+            import tkinter as tk
+            from tkinter import filedialog
+            root = tk.Tk()
+            root.withdraw()
+            root.attributes("-topmost", True)
+            folder = filedialog.askdirectory(title="Choose your music folder")
+            root.destroy()
+            with jobs_lock:
+                state["jobs"][job_id].update(
+                    status="done", metadata={"folder": folder or None})
+        except Exception as e:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-300:])
+
+    @app.post("/api/pick-folder")
+    def pick_folder():
+        job_id = uuid.uuid4().hex[:8]
+        with jobs_lock:
+            state["jobs"][job_id] = {"status": "queued", "kind": "pick",
+                                     "log": []}
+        threading.Thread(target=_run_pick_folder, args=(job_id,), daemon=True).start()
+        return {"job_id": job_id}
+
+    # ---- API: track audio preview ----------------------------------------------
+    @app.get("/api/preview/{index}")
+    def preview_track(index: int):
+        import mimetypes
+        manifest = _load_manifest()
+        if index < 0 or index >= len(manifest["tracks"]):
+            raise HTTPException(404, "Track not found")
+        path = Path(manifest["tracks"][index]["path"])
+        if not path.exists():
+            raise HTTPException(404, "File missing on disk — rescan the folder")
+        media = mimetypes.guess_type(path.name)[0] or "audio/wav"
+        return FileResponse(path, media_type=media)
+
+    @app.patch("/api/tracks/{index}")
+    def update_track(index: int, update: TrackUpdate):
+        manifest = _load_manifest()
+        if index < 0 or index >= len(manifest["tracks"]):
+            raise HTTPException(404, "Track not found")
+        track = manifest["tracks"][index]
+        if update.caption is not None:
+            track["caption"] = update.caption.strip() or None
+        if update.tags is not None:
+            track["tags"] = [t.strip() for t in update.tags if t.strip()]
+        if update.included is not None:
+            track["included"] = update.included
+        _save_manifest(manifest)
+        return {"ok": True}
+
+    @app.post("/api/clear-captions")
+    def clear_captions():
+        """Clear the caption of every track (tags are kept)."""
+        manifest = _load_manifest()
+        cleared = 0
+        for track in manifest["tracks"]:
+            if track.get("caption"):
+                track["caption"] = None
+                cleared += 1
+        _save_manifest(manifest)
+        return {"ok": True, "cleared": cleared}
+
+    # ---- API: adapters -------------------------------------------------------
+    @app.get("/api/adapters")
+    def list_adapters():
+        from .training import list_adapters as _list
+        return {"adapters": _list()}
+
+    @app.delete("/api/adapters/{name}")
+    def delete_adapter(name: str):
+        d = paths.adapters_dir() / name
+        if not d.is_dir():
+            raise HTTPException(404, "Unknown adapter")
+        import shutil
+        shutil.rmtree(d)
+        with jobs_lock:
+            state["models_cached"].pop(name, None)
+        return {"ok": True}
+
+    # ---- API: training --------------------------------------------------------
+    def _run_train(job_id: str, req: TrainRequest):
+        from .training import train_lora
+        log: list[str] = []
+
+        def progress(msg: str):
+            log.append(msg)
+            if len(log) > 500:
+                del log[:100]
+            with jobs_lock:
+                state["jobs"][job_id]["log"] = list(log[-20:])
+
+        try:
+            with jobs_lock:
+                state["jobs"][job_id]["status"] = "training"
+                state["train_busy"] = True
+            base = req.base_model or state["settings"].get("base_model", "small")
+            meta = train_lora(
+                name=req.name, steps=req.steps, lr=req.lr,
+                rank=req.rank, batch_size=req.batch_size,
+                base_model=base, progress=progress)
+            with jobs_lock:
+                state["jobs"][job_id].update(status="done", metadata=meta,
+                                             adapter_name=req.name)
+        except Exception as e:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+        finally:
+            with jobs_lock:
+                state["train_busy"] = False
+
+    @app.post("/api/train")
+    def start_train(req: TrainRequest):
+        clips_index = paths.clips_index()
+        if not clips_index.exists():
+            raise HTTPException(409, "No prepared clips yet — prepare the library first")
+        with jobs_lock:
+            if state["train_busy"]:
+                raise HTTPException(409, "Another training run is already in progress")
+        job_id = uuid.uuid4().hex[:8]
+        with jobs_lock:
+            state["jobs"][job_id] = {"status": "queued", "kind": "train",
+                                     "adapter_name": req.name, "log": []}
+        threading.Thread(target=_run_train, args=(job_id, req), daemon=True).start()
+        return {"job_id": job_id}
+
+    # ---- API: generation ---------------------------------------------------
+    def _get_model(adapter: str | None = None, base: str | None = None,
+                   progress=None):
+        if adapter and not (paths.adapters_dir() / adapter / "lora.pt").exists():
+            raise HTTPException(404, f"Unknown adapter '{adapter}'")
+        key = f"{adapter or 'base'}|{base or ''}"
+        model = state["models_cached"].get(key)
+        if model is None:
+            from .training import get_model_with_adapter
+            model = get_model_with_adapter(adapter, base, progress=progress)
+            state["models_cached"][key] = model
+        return model
+
+    def _slugify(text: str, maxlen: int = 60) -> str:
+        s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
+        return s[:maxlen].rstrip("-") or "generation"
+
+    def _run_job(job_id: str, req: GenerateRequest):
+        try:
+            with jobs_lock:
+                state["jobs"][job_id]["status"] = "generating"
+                state["jobs"][job_id]["log"] = []
+            cancel_ev: threading.Event = state["cancel_events"][job_id]
+            if cancel_ev.is_set():
+                raise JobCancelled()
+            base_pref = req.base_model or state["settings"].get("base_model", "small")
+
+            def job_log(msg: str):
+                # surface first-time base-model downloads in the UI log instead of
+                # letting the job look silently hung while gigabytes stream in
+                with jobs_lock:
+                    lg = list(state["jobs"][job_id].get("log") or [])
+                    lg.append(msg)
+                    state["jobs"][job_id]["log"] = lg[-20:]
+            model = _get_model(req.adapter, base_pref, progress=job_log)
+            # audiocraft samples from the global RNG, so seeding torch makes
+            # runs reproducible: same seed + prompt ≈ same clip (prefix-stable
+            # when extending a duration).
+            used_seed = req.seed if req.seed is not None else int.from_bytes(
+                uuid.uuid4().bytes[:4], "big")
+            import torch
+            torch.manual_seed(used_seed)
+            if torch.cuda.is_available():
+                torch.cuda.manual_seed_all(used_seed)
+            with jobs_lock:
+                state["jobs"][job_id]["seed"] = used_seed
+
+            extend_src = None
+            trim_samples = 0
+            if req.extend_from:
+                # audio-continuation mode: continue from the tail of an existing clip
+                src_path = (output_dir / Path(req.extend_from).name)
+                if not src_path.exists():
+                    raise HTTPException(404, f"Source clip '{req.extend_from}' not found")
+                import soundfile as _sf
+                src_audio, src_sr = _sf.read(str(src_path), dtype="float32", always_2d=True)
+                extend_src = torch.from_numpy(src_audio.T)  # [C, T] at src_sr
+                # the model's context window is ~30 s — feed it only the tail;
+                # leave a small margin under max_duration for safety
+                ctx_s = min(extend_src.shape[-1] / src_sr, model.max_duration - 2.0)
+                keep = int(ctx_s * src_sr)
+                extend_src = extend_src[:, -keep:]
+                with jobs_lock:
+                    state["jobs"][job_id]["extends"] = src_path.name
+                # duration for continuation = context + requested extra audio;
+                # audiocraft returns the (re-decoded) prompt at the head, so we trim it after
+                total_s = int(ctx_s) + int(req.duration_s)
+                model.set_generation_params(
+                    duration=total_s, temperature=req.temperature,
+                    cfg_coef=max(req.cfg_coef, 1.0))
+                # exact frame count of the trimmed context for trimming later
+                with torch.no_grad():
+                    tok, _ = model.compression_model.encode(
+                        extend_src.to(model.device)[None])  # [1, K, T']
+                trim_samples = int(round(tok.shape[-1] / model.frame_rate * model.sample_rate))
+            else:
+                model.set_generation_params(
+                    duration=int(req.duration_s), temperature=req.temperature,
+                    cfg_coef=req.cfg_coef)
+
+            # audiocraft calls this with (generated_tokens, total_tokens) —
+            # throttle to ~1 log line every 2s so long generations stay watchable
+            last_log = [0.0]
+
+            def progress(gen: int, total: int):
+                if cancel_ev.is_set():
+                    raise JobCancelled()
+                now = time.time()
+                if now - last_log[0] < 2.0 and gen < total:
+                    return
+                last_log[0] = now
+                pct = round(100 * min(gen / max(total, 1), 1.0))
+                with jobs_lock:
+                    state["jobs"][job_id]["log"] = [f"generating {pct}%"]
+
+            model.set_custom_progress_callback(progress)
+            t0 = time.time()
+            # progress=True makes audiocraft invoke our callback during the
+            # sampling loop — that drives the % log AND gives us an interrupt point
+            if extend_src is not None:
+                wavs = model.generate_continuation(
+                    extend_src.to(model.device), src_sr,
+                    descriptions=[req.prompt or None], progress=True)
+            else:
+                wavs = model.generate([req.prompt], progress=True)
+            import soundfile as sf
+            if extend_src is not None:
+                base_stem = Path(req.extend_from).stem
+                name = f"{base_stem}-ext-s{used_seed}.wav"
+            else:
+                name = f"{_slugify(req.prompt)}-{_slugify(req.adapter or 'base')}-s{used_seed}.wav"
+            # don't silently overwrite an earlier render with identical settings
+            stem, n = Path(name).with_suffix(""), 2
+            while (output_dir / name).exists():
+                name = f"{stem}-{n}.wav"
+                n += 1
+            out_path = output_dir / name
+            audio = wavs[0].cpu().numpy()  # (channels, samples)
+            if trim_samples and audio.shape[-1] > trim_samples:
+                audio = audio[..., trim_samples:]  # drop the re-decoded prompt head
+            sf.write(out_path, audio.T, model.sample_rate)
+            # sidecar metadata so settings can be reloaded from disk later
+            meta = {
+                "prompt": req.prompt, "adapter": req.adapter,
+                "duration_s": int(req.duration_s),
+                "temperature": req.temperature, "cfg_coef": req.cfg_coef,
+                "seed": used_seed, "file_name": name,
+                "elapsed_s": round(time.time() - t0, 1),
+                "created_at": time.time(),
+            }
+            if extend_src is not None:
+                meta["extends"] = Path(req.extend_from).name
+                meta["base_model"] = base_pref
+            try:
+                (output_dir / f"{out_path.stem}.json").write_text(
+                    json.dumps(meta, indent=2), encoding="utf-8")
+            except OSError:
+                pass  # metadata is a nice-to-have; never fail the job over it
+            with jobs_lock:
+                state["jobs"][job_id].update(
+                    status="done", wav_url=f"/files/{out_path.name}",
+                    file_name=name,
+                    elapsed_s=round(time.time() - t0, 1),
+                    finished_at=time.time(), duration_s=req.duration_s)
+            state["cancel_events"].pop(job_id, None)
+        except JobCancelled:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="cancelled")
+            state["cancel_events"].pop(job_id, None)
+        except Exception as e:  # surface errors in the UI instead of dying silently
+            state["cancel_events"].pop(job_id, None)
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+
+    @app.post("/api/generate")
+    def generate(req: GenerateRequest):
+        job_id = uuid.uuid4().hex[:8]
+        with jobs_lock:
+            state["jobs"][job_id] = {"status": "queued", "prompt": req.prompt,
+                                     "adapter": req.adapter, "log": []}
+        state["cancel_events"][job_id] = threading.Event()
+        threading.Thread(target=_run_job, args=(job_id, req), daemon=True).start()
+        return {"job_id": job_id}
+
+    @app.get("/api/settings")
+    def get_settings():
+        return dict(state["settings"])
+
+    @app.post("/api/settings")
+    def update_settings(upd: SettingsUpdate):
+        if upd.base_model is not None:
+            from .training import BASE_MODELS, resolve_base_model
+            resolved = resolve_base_model(upd.base_model)
+            state["settings"]["base_model"] = (
+                next((k for k, v in BASE_MODELS.items() if v == resolved), resolved))
+        settings_path.write_text(json.dumps(state["settings"], indent=2), encoding="utf-8")
+        return dict(state["settings"])
+
+    @app.get("/api/history")
+    def get_history(limit: int = 30):
+        """Recent finished generation jobs, newest first (session-scoped)."""
+        with jobs_lock:
+            items = [
+                {"job_id": k, "prompt": v.get("prompt"), "adapter": v.get("adapter"),
+                 "duration_s": v.get("duration_s"), "elapsed_s": v.get("elapsed_s"),
+                 "wav_url": v.get("wav_url"), "file_name": v.get("file_name"),
+                 "seed": v.get("seed"),
+                 "finished_at": v.get("finished_at", 0)}
+                for k, v in state["jobs"].items()
+                if v.get("status") == "done" and v.get("wav_url")
+                   and (output_dir / v["file_name"]).exists()  # hide deleted files
+            ]
+        items.sort(key=lambda j: j["finished_at"], reverse=True)
+        return {"history": items[:limit]}
+
+    @app.get("/api/generations")
+    def list_generations(limit: int = 60):
+        """Everything on disk in the output folder — survives server restarts.
+
+        Sidecar .json metadata wins where present; bare WAV files (older
+        renders) are still listed with duration read from the file header and
+        seed parsed back out of the filename when possible."""
+        import soundfile as _sf
+        seen: set[str] = set()
+        out = []
+        # 1. sidecar metadata (rich: prompt, adapter, temp/cfg/seed…)
+        for p in sorted(output_dir.glob("*.json"), key=lambda q: q.stat().st_mtime, reverse=True):
+            try:
+                meta = json.loads(p.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                continue
+            fn = meta.get("file_name")
+            if not fn or not (output_dir / fn).exists():
+                continue
+            seen.add(fn)
+            out.append({**meta, "job_id": p.stem, "wav_url": f"/files/{fn}"})
+        # 2. bare WAVs without metadata — still listable/playable/reusable
+        for p in sorted(output_dir.glob("*.wav"), key=lambda q: q.stat().st_mtime, reverse=True):
+            if p.name in seen:
+                continue
+            try:
+                dur = round(float(_sf.info(str(p)).duration))
+            except Exception:
+                dur = None
+            m = re.search(r"-s(\d+)(?:-\d+)?\.wav$", p.name)
+            # infer the adapter from its name appearing in the filename slug
+            adapter = None
+            try:
+                aroot = paths.adapters_dir()
+                names = sorted([d.name for d in aroot.iterdir() if (d / "lora.pt").exists()],
+                               key=len, reverse=True)
+                stem_lower = p.stem.lower()
+                adapter = next((n for n in names if _slugify(n) and _slugify(n) in stem_lower), None)
+            except Exception:
+                pass
+            out.append({
+                "job_id": p.stem, "file_name": p.name,
+                "wav_url": f"/files/{p.name}",
+                "prompt": None, "adapter": adapter,
+                "seed": int(m.group(1)) if m else None,
+                "duration_s": dur, "from_disk": True,
+                "created_at": p.stat().st_mtime,
+            })
+        out.sort(key=lambda g: g.get("created_at") or 0, reverse=True)
+        return {"generations": out[:limit]}
+
+    @app.get("/api/active-jobs")
+    def active_jobs():
+        """Jobs still running — lets the UI reattach after a page refresh."""
+        active = {"queued", "picking", "preparing", "tokenizing",
+                  "captions", "training", "scanning"}
+        with jobs_lock:
+            return {"jobs": [
+                {"job_id": jid,
+                 **{k: v for k, v in job.items()
+                    if k in ("kind", "status", "log", "metadata")}}
+                for jid, job in state["jobs"].items()
+                if job.get("status") in active
+            ]}
+
+    @app.post("/api/jobs/{job_id}/cancel")
+    def cancel_job(job_id: str):
+        """Ask a running generation to stop as soon as its sampling loop checks in."""
+        with jobs_lock:
+            job = state["jobs"].get(job_id)
+        if job is None:
+            raise HTTPException(404, "Unknown job")
+        ev = state["cancel_events"].get(job_id)
+        if ev is not None:
+            ev.set()
+        return {"ok": True, "job_id": job_id}
+
+    @app.get("/api/jobs/{job_id}")
+    def get_job(job_id: str):
+        with jobs_lock:
+            job = state["jobs"].get(job_id)
+        if job is None:
+            raise HTTPException(404, "Unknown job")
+        return {"job_id": job_id, **job}
+
+    @app.get("/files/{name}")
+    def get_file(name: str):
+        path = (output_dir / name).resolve()
+        if not str(path).startswith(str(output_dir.resolve())) or not path.exists():
+            raise HTTPException(404, "Not found")
+        return FileResponse(path, media_type="audio/wav")
+
+    # ---- UI -----------------------------------------------------------------
+    @app.middleware("http")
+    async def _no_cache_ui(request, call_next):
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/ui/"):
+            response.headers["Cache-Control"] = "no-store"
+        # the desktop shell's status page (tauri:// origin) polls /api/status
+        # cross-origin before handing over to this UI
+        if request.url.path.startswith("/api/") or request.url.path.startswith("/files/"):
+            response.headers["Access-Control-Allow-Origin"] = "*"
+        return response
+
+    app.mount("/ui", StaticFiles(directory=UI_DIR, html=True), name="ui")
+
+    @app.get("/")
+    def root():
+        return FileResponse(UI_DIR / "index.html")
+
+    return app

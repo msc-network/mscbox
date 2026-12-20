@@ -1,0 +1,1037 @@
+// mscbox UI — vanilla JS, no build step.
+
+const $ = (s) => document.querySelector(s);
+let tracks = [];
+let preparedSources = new Set();
+let libraryRoot = "";
+
+function fmtDur(sec) {
+  if (!sec) return "–";
+  const m = Math.floor(sec / 60), s = Math.round(sec % 60);
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
+// ---------- library view -----------------------------------------------------
+
+async function loadLibrary() {
+  try {
+    const res = await fetch("/api/manifest");
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    const data = await res.json();
+    tracks = data.tracks;
+    preparedSources = new Set(data.prepared_sources || []);
+    libraryRoot = data.library_root || "";
+    $("#lib-stats").textContent =
+      `${data.track_count} tracks · ${data.library_root}`;
+    renderTracks();
+  } catch (e) {
+    $("#lib-stats").textContent = e.message;
+  }
+}
+
+function renderTracks() {
+  const filter = $("#filter").value.toLowerCase();
+  const onlyUntagged = $("#only-untagged").checked;
+  const showRemoved = $("#show-removed").checked;
+  const body = $("#track-body");
+  body.innerHTML = "";
+  let removedCount = 0;
+
+  for (const t of tracks) {
+    if (!t.included) removedCount++;
+    const haystack = `${t.title ?? ""} ${t.artist ?? ""} ${t.relpath}`.toLowerCase();
+    if (filter && !haystack.includes(filter)) continue;
+    if (onlyUntagged && t.caption) continue;
+    if (!showRemoved && !t.included) continue;
+
+    const tr = document.createElement("tr");
+    if (!t.included) tr.classList.add("excluded");
+
+    // actions cell: auto-caption + preview + remove/restore
+    const tdAct = document.createElement("td");
+    tdAct.className = "col-act";
+    const sparkle = document.createElement("button");
+    sparkle.className = "icon-btn";
+    sparkle.textContent = "✨";
+    sparkle.title = "Suggest a caption automatically (editable afterwards)";
+    sparkle.addEventListener("click", () => autoCaptionTrack(t, tr));
+    // clear-caption button (red; click handler closes over `inp`, defined below)
+    const clr = document.createElement("button");
+    clr.className = "icon-btn danger-clear";
+    clr.textContent = "⌫";
+    clr.title = "Clear this track's caption";
+    if (!(t.caption ?? "")) clr.disabled = true;
+    clr.addEventListener("click", () => clearCaption(t, inp));
+    const play = document.createElement("button");
+    play.className = "icon-btn";
+    play.textContent = isPlaying(t.index) ? "⏸" : "▶";
+    play.title = t.included ? "Preview track" : "Preview (removed)";
+    play.addEventListener("click", () => togglePreview(t, play));
+    const act = document.createElement("button");
+    act.className = "icon-btn danger";
+    if (t.included) {
+      act.textContent = "✕";
+      act.title = "Remove from library (rescan/restore to bring back)";
+      act.addEventListener("click", () => patchTrack(t.index, { included: false }, tr));
+    } else {
+      act.textContent = "↺";
+      act.title = "Restore to library";
+      act.addEventListener("click", () => patchTrack(t.index, { included: true }, tr));
+    }
+    tdAct.append(sparkle, clr, play, act);
+
+    // title cell (+ prepared indicator)
+    const tdTitle = document.createElement("td");
+    tdTitle.className = "title";
+    tdTitle.textContent = t.title || t.relpath;
+    if (preparedSources.has(t.relpath)) {
+      const dot = document.createElement("span");
+      dot.className = "prep-dot";
+      dot.title = "Has prepared training clips";
+      dot.textContent = " ●";
+      tdTitle.appendChild(dot);
+    }
+    if (t.artist) {
+      const a = document.createElement("span");
+      a.className = "artist";
+      a.textContent = `${t.artist} · ${t.relpath}`;
+      tdTitle.appendChild(a);
+    }
+
+    // duration cell
+    const tdDur = document.createElement("td");
+    tdDur.className = "col-dur";
+    tdDur.textContent = fmtDur(t.duration_s);
+
+    // caption input (save on blur / Enter)
+    const tdCap = document.createElement("td");
+    tdCap.className = "caption-cell";
+    const inp = document.createElement("input");
+    inp.type = "text";
+    inp.value = t.caption ?? "";
+    inp.placeholder = "describe this track's style, instrumentation, mood…";
+    const saveCaption = async () => {
+      if ((t.caption ?? "") === inp.value.trim()) return;
+      await patchTrack(t.index, { caption: inp.value }, tdCap);
+    };
+    inp.addEventListener("blur", saveCaption);
+    inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") inp.blur(); });
+    tdCap.appendChild(inp);
+
+    tr.append(tdAct, tdTitle, tdDur, tdCap);
+    body.appendChild(tr);
+  }
+
+  $("#removed-count").textContent = String(removedCount);
+}
+
+// One shared preview player, tracked by track index so re-renders can't
+// desync the button state from what's actually playing.
+let previewAudio = null;
+let previewIndex = null;
+function isPlaying(index) {
+  return !!previewAudio && !previewAudio.paused && previewIndex === index;
+}
+function togglePreview(t, btn) {
+  if (isPlaying(t.index)) {           // same track playing → stop it
+    previewAudio.pause();
+    btn.textContent = "▶";
+    return;
+  }
+  if (previewAudio) { previewAudio.pause(); }   // another track was playing
+  const audio = new Audio(`/api/preview/${t.index}`);
+  previewAudio = audio;
+  previewIndex = t.index;
+  btn.textContent = "⏸";
+  audio.addEventListener("ended", () => {
+    if (previewIndex === t.index) btn.textContent = "▶";
+  });
+  audio.play().catch(() => {
+    if (previewIndex === t.index) { previewIndex = null; btn.textContent = "▶"; }
+  });
+}
+
+async function clearCaption(t, inp) {
+  inp.value = "";
+  await patchTrack(t.index, { caption: "" }, null);
+}
+
+async function patchTrack(index, update, rowEl) {
+  const res = await fetch(`/api/tracks/${index}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(update),
+  });
+  if (!res.ok) { flashSaveStatus("save failed ✗"); return; }
+  const t = tracks.find((x) => x.index === index);
+  Object.assign(t, update);
+  if ("caption" in update && rowEl) {
+    const inp = rowEl.querySelector("input");
+    if (inp) { inp.classList.add("saved"); setTimeout(() => inp.classList.remove("saved"), 900); }
+  }
+  flashSaveStatus("saved ✓");
+  // Only rebuild the table when include/exclude changes visibility — caption
+  // saves must not re-render, or preview buttons and focus get reset.
+  if ("included" in update) renderTracks();
+}
+
+let saveTimer;
+function flashSaveStatus(msg) {
+  const el = $("#save-status");
+  el.textContent = msg;
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => (el.textContent = ""), 2000);
+}
+
+$("#filter").addEventListener("input", renderTracks);
+$("#only-untagged").addEventListener("change", renderTracks);
+$("#show-removed").addEventListener("change", renderTracks);
+
+// ---------- folder loading -----------------------------------------------------
+
+// "Load folder" opens a native OS dialog via the local service; if that fails,
+// fall back to the paste-a-path panel.
+$("#btn-load-folder").addEventListener("click", async () => {
+  const status = $("#scan-status");
+  try {
+    const res = await fetch("/api/pick-folder", { method: "POST" });
+    if (!res.ok) throw new Error();
+    const { job_id } = await res.json();
+    status.textContent = "waiting for folder selection…";
+    $("#scan-panel").hidden = true;
+    const pickTimer = setInterval(async () => {
+      let j;
+      try { j = await (await fetch(`/api/jobs/${job_id}`)).json(); }
+      catch { return; }
+      if (j.status === "done") {
+        clearInterval(pickTimer);
+        status.textContent = "";
+        const folder = (j.metadata || {}).folder;
+        if (!folder) return; // user cancelled
+        $("#scan-folder").value = folder;
+        startScan();
+      } else if (j.status === "error") {
+        clearInterval(pickTimer);
+        status.textContent = `dialog unavailable (${j.error}) — type the path below`;
+        $("#scan-panel").hidden = false;
+        if (!$("#scan-folder").value) { $("#scan-folder").value = libraryRoot; }
+      }
+    }, 800);
+  } catch {
+    const panel = $("#scan-panel");
+    panel.hidden = !panel.hidden;
+    if (!panel.hidden && !$("#scan-folder").value) {
+      $("#scan-folder").value = libraryRoot;
+      $("#scan-folder").focus();
+      $("#scan-folder").select();
+    }
+  }
+});
+
+// Job watchers are separate from the start functions so a page refresh can
+// reattach to jobs that are still running server-side (see reattachJobs).
+
+let scanTimer;
+function watchScanJob(jobId) {
+  const btn = $("#btn-scan");
+  const status = $("#scan-status");
+  btn.disabled = true;
+  clearInterval(scanTimer);
+  scanTimer = setInterval(async () => {
+    let j;
+    try { j = await (await fetch(`/api/jobs/${jobId}`)).json(); }
+    catch { return; }
+    if (j.status === "done") {
+      clearInterval(scanTimer);
+      const m = j.metadata || {};
+      status.textContent =
+        `✓ ${m.total} tracks (${m.new_files ?? 0} new, ${m.kept_captions ?? 0} captions kept)`;
+      btn.disabled = false;
+      await loadLibrary();
+    } else if (j.status === "error") {
+      clearInterval(scanTimer);
+      status.textContent = `error: ${j.error}`;
+      btn.disabled = false;
+    } else {
+      status.textContent = "scanning… (probing files)";
+    }
+  }, 1500);
+}
+
+async function startScan() {
+  const btn = $("#btn-scan");
+  const status = $("#scan-status");
+  const folder = $("#scan-folder").value.trim();
+  if (!folder) { status.textContent = "enter a folder path"; return; }
+  btn.disabled = true;
+  status.textContent = "starting scan…";
+
+  try {
+    const res = await fetch("/api/scan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder, restore_removed: $("#scan-restore").checked }),
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    watchScanJob((await res.json()).job_id);
+  } catch (e) {
+    status.textContent = `error: ${e.message}`;
+    btn.disabled = false;
+  }
+}
+$("#btn-scan").addEventListener("click", startScan);
+
+// ---------- auto-captioning -----------------------------------------------------
+
+async function autoCaptionTrack(t, rowEl) {
+  flashSaveStatus("✨ captioning…");
+  try {
+    const res = await fetch(`/api/tracks/${t.index}/auto-caption`, { method: "POST" });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    const r = await res.json();
+    t.caption = r.caption || null;
+    // refresh just this row's caption input
+    const inp = rowEl?.querySelector(".caption-cell input");
+    if (inp) { inp.value = t.caption ?? ""; inp.classList.add("saved"); setTimeout(() => inp.classList.remove("saved"), 900); }
+    flashSaveStatus(r.caption ? "caption suggested ✓ (edit as you like)" : "no confident suggestion — try tagging manually");
+  } catch (e) {
+    flashSaveStatus(`auto-caption failed: ${e.message}`);
+  }
+}
+
+let capTimer;
+function watchCaptionJob(jobId) {
+  const btn = $("#btn-autocap");
+  btn.disabled = true;
+  clearInterval(capTimer);
+  capTimer = setInterval(async () => {
+    let j;
+    try { j = await (await fetch(`/api/jobs/${jobId}`)).json(); }
+    catch { return; }
+    if (j.status === "done") {
+      clearInterval(capTimer);
+      const m = j.metadata || {};
+      flashSaveStatus(`✨ captioned ${m.captioned}/${m.total} track(s)`);
+      btn.disabled = false;
+      await loadLibrary();
+    } else if (j.status === "error") {
+      clearInterval(capTimer);
+      flashSaveStatus(`auto-caption error: ${j.error}`);
+      btn.disabled = false;
+    } else {
+      const last = (j.log || []).pop() ?? "";
+      const match = last.match(/^\[(\d+)\/(\d+)\]/);
+      if (match) flashSaveStatus(`✨ ${match[1]}/${match[2]} captioned…`);
+    }
+  }, 1500);
+}
+
+async function autoCaptionAll() {
+  try {
+    const res = await fetch("/api/auto-caption-all", { method: "POST" });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    flashSaveStatus("✨ captioning untagged tracks…");
+    watchCaptionJob((await res.json()).job_id);
+  } catch (e) {
+    const attached = await reattachJobs();
+    if (!attached) {
+      flashSaveStatus(`auto-caption error: ${e.message}`);
+      $("#btn-autocap").disabled = false;
+    }
+  }
+}
+$("#btn-autocap").addEventListener("click", autoCaptionAll);
+
+$("#btn-clearcaps").addEventListener("click", async () => {
+  const withCaps = tracks.filter((t) => t.caption).length;
+  if (!withCaps) { flashSaveStatus("no captions to clear"); return; }
+  if (!confirm(`Clear the caption of ${withCaps} track(s)? Tags are kept.`)) return;
+  try {
+    const res = await fetch("/api/clear-captions", { method: "POST" });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    const r = await res.json();
+    flashSaveStatus(`cleared ${r.cleared} caption(s)`);
+    await loadLibrary();
+  } catch (e) {
+    flashSaveStatus(`clear failed: ${e.message}`);
+  }
+});
+
+// ---------- generation view ---------------------------------------------------
+
+function fmtGenDur(sec) {
+  sec = +sec;
+  if (sec < 60) return `0:${String(sec).padStart(2, "0")}`;
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return s ? `${m}:${String(s).padStart(2, "0")}` : `${m}:00`;
+}
+$("#duration").addEventListener("input", () => {
+  $("#dur-label").textContent = fmtGenDur($("#duration").value);
+});
+$("#temperature").addEventListener("input", () => {
+  $("#temp-label").textContent = (+$("#temperature").value).toFixed(2);
+});
+$("#cfg-coef").addEventListener("input", () => {
+  $("#cfg-label").textContent = (+$("#cfg-coef").value).toFixed(1);
+});
+
+// Prompt helper chips: frequently used phrases from library captions & tags.
+async function buildPromptChips() {
+  const box = $("#prompt-chips");
+  let data;
+  try { data = await (await fetch("/api/manifest")).json(); }
+  catch { return; }
+  const phrases = new Map();  // multi-word phrases
+  const words = new Map();    // single words (fractured additions)
+  for (const t of data.tracks || []) {
+    const parts = [...(t.caption ? String(t.caption).split(",") : []),
+                   ...(t.tags || []).map(String)];
+    for (const p of parts) {
+      const phrase = p.trim().toLowerCase();
+      if (!phrase) continue;
+      if (/\s/.test(phrase)) {
+        // multi-word caption segment — phrase chip
+        if (phrase.length <= 48) phrases.set(phrase, (phrases.get(phrase) || 0) + 1);
+      } else if (/^[a-z0-9-]{3,}$/.test(phrase)) {
+        words.set(phrase, (words.get(phrase) || 0) + 1);
+      } else if (phrase.length >= 3 && phrase.length <= 48) {
+        // single word with odd characters — keep it as a plain chip so
+        // nothing that used to show up gets dropped
+        phrases.set(phrase, (phrases.get(phrase) || 0) + 1);
+      }
+      // also mine single words out of multi-word captions
+      for (const w of phrase.split(/\s+/)) {
+        if (/^[a-z0-9-]{3,}$/.test(w)) words.set(w, (words.get(w) || 0) + 1);
+      }
+    }
+  }
+  const topPhrases = [...phrases.entries()].sort((a, b) => b[1] - a[1]).slice(0, 30);
+  const topWords = [...words.entries()]
+    .filter(([w]) => !topPhrases.some(([p]) => p === w))
+    .sort((a, b) => b[1] - a[1]).slice(0, 24);
+  box.innerHTML = "";
+  const addChip = (text, count, isWord) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = isWord ? "chip word" : "chip";
+    chip.textContent = text;
+    chip.title = `Used on ${count} track(s) — click to add`;
+    chip.addEventListener("click", () => {
+      const inp = $("#prompt");
+      const cur = inp.value.trim();
+      if (cur.toLowerCase().split(",").map((s) => s.trim()).includes(text)) return;
+      inp.value = cur ? `${cur.replace(/,\s*$/, "")}, ${text}` : text;
+      inp.focus();
+    });
+    box.appendChild(chip);
+  };
+  for (const [p, c] of topPhrases) addChip(p, c, false);
+  if (topPhrases.length && topWords.length) {
+    const sep = document.createElement("span");
+    sep.className = "chip-sep";
+    sep.textContent = "·";
+    box.appendChild(sep);
+  }
+  for (const [w, c] of topWords) addChip(w, c, true);
+}
+
+// remember the last prompt across sessions
+const PROMPT_KEY = "mscbox.lastPrompt";
+(function restorePrompt() {
+  const saved = localStorage.getItem(PROMPT_KEY);
+  if (saved) $("#prompt").value = saved;
+})();
+$("#prompt").addEventListener("change", () => {
+  localStorage.setItem(PROMPT_KEY, $("#prompt").value);
+});
+
+let pollTimer;
+let activeGenJob = null;
+$("#btn-cancel-gen").addEventListener("click", async () => {
+  if (!activeGenJob) return;
+  $("#btn-cancel-gen").disabled = true;
+  $("#gen-status").textContent = "stopping… (takes a moment to unwind the sampler)";
+  try { await fetch(`/api/jobs/${activeGenJob}/cancel`, { method: "POST" }); }
+  catch { /* job may have just finished */ }
+});
+
+// ---- audio-continuation chaining ("extend") ----------------------------------
+let extendSource = null; // filename in the output dir to continue from
+
+function setExtend(fileName, clipDur) {
+  extendSource = fileName;
+  $("#extend-label").innerHTML =
+    `⤳ extending <b>${fileName}</b>` +
+    (clipDur ? ` (${Math.round(clipDur)}s)` : "") +
+    ` — the Duration slider now sets how many EXTRA seconds of new audio to add after it.`;
+  $("#extend-banner").hidden = false;
+  $("#gen-status").textContent = "";
+}
+function clearExtend() {
+  extendSource = null;
+  $("#extend-banner").hidden = true;
+}
+
+// fill the form with a history clip's saved settings (shared by ↻ and ⤳)
+function applyClipSettings(h) {
+  if (h.prompt) { $("#prompt").value = h.prompt; localStorage.setItem(PROMPT_KEY, h.prompt); }
+  const sel = $("#adapter-select");
+  if ([...sel.options].some((o) => o.value === (h.adapter || ""))) sel.value = h.adapter || "";
+  if (h.seed != null) $("#seed").value = h.seed; else $("#seed").value = "";
+  if (h.temperature != null) {
+    $("#temperature").value = h.temperature;
+    $("#temp-label").textContent = (+h.temperature).toFixed(2);
+  }
+  if (h.cfg_coef != null) {
+    $("#cfg-coef").value = h.cfg_coef;
+    $("#cfg-label").textContent = (+h.cfg_coef).toFixed(1);
+  }
+  if (h.duration_s) {
+    $("#duration").value = Math.min(600, Math.max(5, Math.round(+h.duration_s / 5) * 5));
+    $("#dur-label").textContent = fmtGenDur($("#duration").value);
+  }
+}
+$("#btn-clear-extend").addEventListener("click", () => {
+  clearExtend();
+  $("#gen-status").textContent = "extend cleared — next generate starts fresh from the prompt";
+});
+
+async function generate() {
+  const btn = $("#btn-generate");
+  const status = $("#gen-status");
+  const audio = $("#gen-audio");
+  btn.disabled = true;
+  audio.hidden = true;
+  status.textContent = "starting job…";
+  localStorage.setItem(PROMPT_KEY, $("#prompt").value);
+
+  try {
+    const adapter = $("#adapter-select").value || null;
+    const res = await fetch("/api/generate", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        prompt: $("#prompt").value,
+        duration_s: +$("#duration").value,
+        adapter,
+        temperature: +$("#temperature").value,
+        cfg_coef: +$("#cfg-coef").value,
+        seed: $("#seed").value.trim() === "" ? null : +$("#seed").value,
+        extend_from: extendSource || undefined,
+      }),
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    const { job_id } = await res.json();
+    activeGenJob = job_id;
+    $("#btn-cancel-gen").hidden = false;
+
+    clearInterval(pollTimer);
+    pollTimer = setInterval(async () => {
+      const j = await (await fetch(`/api/jobs/${job_id}`)).json();
+      if (j.status === "queued") status.textContent = (j.log || []).pop() || "loading model…";
+      else if (j.status === "generating") {
+        const prog = (j.log || []).pop();
+        const base = j.adapter ? `with adapter “${j.adapter}”` : "base model";
+        status.textContent = prog
+          ? `generating ${base}… ${prog}`
+          : `generating ${base}… this can take a while for long durations`;
+      } else if (j.status === "done") {
+        clearInterval(pollTimer);
+        activeGenJob = null;
+        $("#btn-cancel-gen").hidden = true;
+        clearExtend();
+        status.textContent = `done in ${j.elapsed_s}s → ${j.file_name || j.wav_url}${j.seed != null ? ` · seed ${j.seed} (save it to revisit this clip)` : ""}`;
+        audio.src = j.wav_url;
+        audio.hidden = false;
+        audio.play();
+        btn.disabled = false;
+        loadHistory();
+      } else if (j.status === "cancelled") {
+        clearInterval(pollTimer);
+        activeGenJob = null;
+        $("#btn-cancel-gen").hidden = true;
+        clearExtend();
+        status.textContent = "stopped — nothing was written to disk";
+        btn.disabled = false;
+        loadHistory();
+      } else {
+        clearInterval(pollTimer);
+        activeGenJob = null;
+        $("#btn-cancel-gen").hidden = true;
+        clearExtend();
+        status.textContent = `error: ${j.error}`;
+        btn.disabled = false;
+      }
+    }, 1500);
+  } catch (e) {
+    status.textContent = `error: ${e.message}`;
+    btn.disabled = false;
+  }
+}
+
+// info popovers: click the icon to toggle the explanation bubble
+for (const btn of document.querySelectorAll(".info")) {
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const pop = document.getElementById(btn.dataset.pop);
+    if (!pop) return;
+    const wasHidden = pop.hidden;
+    for (const p of document.querySelectorAll(".info-pop")) p.hidden = true;
+    pop.hidden = !wasHidden;
+  });
+}
+document.addEventListener("click", () => {
+  for (const p of document.querySelectorAll(".info-pop")) p.hidden = true;
+});
+
+// save / load generation settings as a JSON file (permanent record)
+function currentGenSettings() {
+  return {
+    prompt: $("#prompt").value,
+    adapter: $("#adapter-select").value || null,
+    duration_s: +$("#duration").value,
+    temperature: +$("#temperature").value,
+    cfg_coef: +$("#cfg-coef").value,
+    seed: $("#seed").value.trim() === "" ? null : +$("#seed").value,
+  };
+}
+function applyGenSettings(s) {
+  if (typeof s.prompt === "string") { $("#prompt").value = s.prompt; localStorage.setItem(PROMPT_KEY, s.prompt); }
+  const sel = $("#adapter-select");
+  if (s.adapter != null && [...sel.options].some((o) => o.value === s.adapter)) sel.value = s.adapter;
+  if (s.duration_s) {
+    $("#duration").value = Math.min(600, Math.max(5, Math.round(+s.duration_s / 5) * 5));
+    $("#dur-label").textContent = fmtGenDur($("#duration").value);
+  }
+  if (s.temperature != null) { $("#temperature").value = s.temperature; $("#temp-label").textContent = (+s.temperature).toFixed(2); }
+  if (s.cfg_coef != null) { $("#cfg-coef").value = s.cfg_coef; $("#cfg-label").textContent = (+s.cfg_coef).toFixed(1); }
+  $("#seed").value = s.seed != null ? s.seed : "";
+}
+$("#btn-save-settings").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(currentGenSettings(), null, 2)], { type: "application/json" });
+  const a = document.createElement("a");
+  const slug = $("#prompt").value.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").slice(0, 40).replace(/^-+|-+$/g, "");
+  a.href = URL.createObjectURL(blob);
+  a.download = `${slug || "gen-settings"}.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+});
+$("#btn-load-settings").addEventListener("click", () => $("#settings-file").click());
+$("#settings-file").addEventListener("change", async (e) => {
+  const f = e.target.files && e.target.files[0];
+  e.target.value = "";  // allow re-loading the same file
+  if (!f) return;
+  try {
+    applyGenSettings(JSON.parse(await f.text()));
+    $("#gen-status").textContent = `loaded settings from ${f.name}`;
+  } catch (err) {
+    $("#gen-status").textContent = `could not load ${f.name}: ${err.message}`;
+  }
+});
+
+$("#btn-generate").addEventListener("click", generate);
+
+async function loadHistory() {
+  // merge live session jobs with saved sidecar metadata (survives restarts)
+  try {
+    const [histRes, genRes] = await Promise.allSettled([
+      fetch("/api/history"), fetch("/api/generations"),
+    ]);
+    const hist = histRes.status === "fulfilled"
+      ? (await histRes.value.json()).history || [] : [];
+    const saved = genRes.status === "fulfilled"
+      ? (await genRes.value.json()).generations || [] : [];
+    const byFile = new Map();
+    for (const g of saved) if (g.file_name) byFile.set(g.file_name, { ...g, finished_at: g.created_at });
+    for (const h of hist) {
+      const key = h.file_name || h.wav_url;
+      // session entries win — they carry live elapsed/job ids
+      byFile.set(key, { ...(byFile.get(h.file_name) || {}), ...h, finished_at: h.finished_at });
+    }
+    renderHistory([...byFile.values()].sort((a, b) => (b.finished_at || 0) - (a.finished_at || 0)));
+  } catch { /* leave as-is */ }
+}
+
+function renderHistory(items) {
+  const body = $("#history-body");
+  body.innerHTML = "";
+  if (!items.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 4; td.className = "muted";
+    td.textContent = "No generations found — the list reads from your output folder.";
+    tr.appendChild(td); body.appendChild(tr);
+    return;
+  }
+  for (const h of items) {
+    const tr = document.createElement("tr");
+    const tdPlay = document.createElement("td");
+    tdPlay.className = "col-act";
+    const play = document.createElement("button");
+    play.className = "icon-btn";
+    play.textContent = "▶";
+    play.title = "Play";
+    play.addEventListener("click", () => {
+      const audio = $("#gen-audio");
+      audio.src = h.wav_url;
+      audio.hidden = false;
+      audio.play();
+      $("#gen-status").textContent = `playing: ${(h.prompt || h.file_name || "clip").slice(0, 60)}`;
+    });
+    const ext = document.createElement("button");
+    ext.className = "icon-btn";
+    ext.textContent = "⤳";
+    ext.title = "Extend — load this clip's settings and continue it with new audio (duration slider adds EXTRA seconds)";
+    if (extendSource === h.file_name) ext.style.color = "var(--accent)";
+    ext.addEventListener("click", () => {
+      applyClipSettings(h);          // pre-fill prompt/adapter/seed/sampling from the clip
+      setExtend(h.file_name, h.duration_s);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    tdPlay.appendChild(play);
+    tdPlay.appendChild(ext);
+    if (h.seed != null) {
+      const reuse = document.createElement("button");
+      reuse.className = "icon-btn";
+      reuse.textContent = "↻";
+      reuse.title = `Reuse prompt, adapter, duration and seed (${h.seed}) — e.g. to extend this clip`;
+      reuse.addEventListener("click", () => {
+        applyClipSettings(h);
+        $("#gen-status").textContent = `reused settings from “${(h.prompt || h.file_name || "").slice(0, 40)}” — adjust and generate to explore from here`;
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+      tdPlay.appendChild(reuse);
+    }
+
+    const tdPrompt = document.createElement("td");
+    tdPrompt.className = "title";
+    // older renders on disk have no prompt metadata — show the filename instead
+    tdPrompt.textContent = h.prompt || (h.file_name ? h.file_name.replace(/\.wav$/i, "") : "(clip)");
+
+    const tdAdapter = document.createElement("td");
+    tdAdapter.className = "muted";
+    tdAdapter.textContent = h.adapter || "base model";
+    if (h.seed != null) {
+      const seedLine = document.createElement("div");
+      seedLine.className = "seed-line";
+      seedLine.textContent = h.extends
+        ? `seed ${h.seed} · extends ${h.extends.replace(/\.wav$/i, "")}`
+        : `seed ${h.seed}`;
+      tdAdapter.appendChild(seedLine);
+    }
+
+    const tdDur = document.createElement("td");
+    tdDur.className = "col-dur";
+    tdDur.textContent = `${h.duration_s ?? "?"}s`;
+
+    tr.append(tdPlay, tdPrompt, tdAdapter, tdDur);
+    body.appendChild(tr);
+  }
+}
+
+// ---------- training + adapter library ------------------------------------------
+
+async function loadStatus() {
+  try {
+    const res = await fetch("/api/status");
+    const s = await res.json();
+    const parts = [`${s.tracks} tracks (${s.included} included, ${s.removed} removed)`];
+    if (s.clips) parts.push(`${s.clips.clip_count} clips`);
+    else parts.push("no clips prepared yet");
+    parts.push(`${s.tokens_cached} tokens cached`);
+    const el = $("#dataset-status");
+    el.textContent = parts.join(" · ");
+    el.classList.toggle("warn", s.prepare_stale && s.clips !== null || (!s.clips && s.included > 0));
+    if (el.classList.contains("warn")) {
+      el.textContent += " — dataset is stale, re-run “Prepare & tokenize”";
+    }
+    return s;
+  } catch { return null; }
+}
+
+let prepTimer;
+function watchPrepareJob(jobId) {
+  const btn = $("#btn-prepare");
+  const logEl = $("#prep-log");
+  btn.disabled = true;
+  logEl.hidden = false;
+  clearInterval(prepTimer);
+  prepTimer = setInterval(async () => {
+    let j;
+    try { j = await (await fetch(`/api/jobs/${jobId}`)).json(); }
+    catch { return; }
+    logEl.textContent = (j.log || []).join("\n");
+    logEl.scrollTop = logEl.scrollHeight;
+    if (j.status === "done") {
+      clearInterval(prepTimer);
+      const m = j.metadata || {};
+      $("#dataset-status").textContent =
+        `✓ ${m.clip_count} clips prepared · ${m.tokens_cached ?? m.cached ?? "?"} tokens cached`;
+      btn.disabled = false;
+    } else if (j.status === "error") {
+      clearInterval(prepTimer);
+      $("#dataset-status").textContent = `error: ${j.error}`;
+      btn.disabled = false;
+    } else {
+      const last = (j.log || []).pop() ?? "";
+      $("#dataset-status").textContent = `${j.status}… ${last}`;
+    }
+  }, 2000);
+}
+
+async function startPrepare() {
+  try {
+    const res = await fetch("/api/prepare", { method: "POST" });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    watchPrepareJob((await res.json()).job_id);
+  } catch (e) {
+    // Most likely a prepare job is already running (e.g. after a refresh) —
+    // reattach to it instead of just showing an error.
+    const attached = await reattachJobs();
+    if (!attached) {
+      $("#dataset-status").textContent = `error: ${e.message}`;
+      $("#btn-prepare").disabled = false;
+    }
+  }
+}
+$("#btn-prepare").addEventListener("click", startPrepare);
+
+// Reattach the UI to any job still running on the server (survives refresh).
+async function reattachJobs() {
+  let jobs;
+  try { jobs = (await (await fetch("/api/active-jobs")).json()).jobs || []; }
+  catch { return false; }
+  for (const j of jobs) {
+    if (j.kind === "prepare") watchPrepareJob(j.job_id);
+    else if (j.kind === "caption") watchCaptionJob(j.job_id);
+    else if (j.kind === "train") watchTrainJob(j.job_id);
+    else if (j.kind === "scan") watchScanJob(j.job_id);
+  }
+  return jobs.length > 0;
+}
+
+async function loadAdapters() {
+  try {
+    const res = await fetch("/api/adapters");
+    const data = await res.json();
+    renderAdapters(data.adapters || []);
+    fillAdapterSelect(data.adapters || []);
+  } catch { /* offline; leave lists as-is */ }
+}
+
+function renderAdapters(adapters) {
+  const body = $("#adapter-body");
+  body.innerHTML = "";
+  if (!adapters.length) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 5; td.className = "muted";
+    td.textContent = "No adapters yet — train one above.";
+    tr.appendChild(td); body.appendChild(tr);
+    return;
+  }
+  for (const a of adapters) {
+    const meta = a.metadata || {};
+    const tr = document.createElement("tr");
+    const cells = [
+      a.name + (a.has_weights ? "" : " (no weights!)"),
+      meta.steps ?? "–",
+      meta.dataset?.n_clips ?? "–",
+      (meta.created_at || "").replace("T", " ").slice(0, 19),
+    ];
+    for (const c of cells) {
+      const td = document.createElement("td");
+      td.textContent = String(c);
+      tr.appendChild(td);
+    }
+    const tdDel = document.createElement("td");
+    const del = document.createElement("button");
+    del.className = "danger";
+    del.textContent = "✕";
+    del.title = "Delete adapter";
+    del.addEventListener("click", async () => {
+      if (!confirm(`Delete adapter “${a.name}”?`)) return;
+      await fetch(`/api/adapters/${encodeURIComponent(a.name)}`, { method: "DELETE" });
+      loadAdapters();
+    });
+    tdDel.appendChild(del);
+    tr.appendChild(tdDel);
+    body.appendChild(tr);
+  }
+}
+
+// the last adapter you generate with becomes the default for next time
+const ADAPTER_KEY = "mscbox.lastAdapter";
+function fillAdapterSelect(adapters) {
+  const sel = $("#adapter-select");
+  const current = sel.value || localStorage.getItem(ADAPTER_KEY) || "";
+  sel.innerHTML = '<option value="">Base model</option>';
+  for (const a of adapters.filter((x) => x.has_weights)) {
+    const opt = document.createElement("option");
+    opt.value = a.name;
+    opt.textContent = a.name;
+    sel.appendChild(opt);
+  }
+  if ([...sel.options].some((o) => o.value === current)) sel.value = current;
+}
+$("#adapter-select").addEventListener("change", (e) => {
+  localStorage.setItem(ADAPTER_KEY, e.target.value || "");
+});
+
+let trainTimer;
+function watchTrainJob(jobId) {
+  const btn = $("#btn-train");
+  const status = $("#train-status");
+  const logEl = $("#train-log");
+  btn.disabled = true;
+  logEl.hidden = false;
+  clearInterval(trainTimer);
+  trainTimer = setInterval(async () => {
+    let j;
+    try { j = await (await fetch(`/api/jobs/${jobId}`)).json(); }
+    catch { return; } // transient poll failure; keep polling
+    logEl.textContent = (j.log || []).join("\n");
+    logEl.scrollTop = logEl.scrollHeight;
+    if (j.status === "queued") status.textContent = (j.log || []).pop() || "loading model…";
+    else if (j.status === "training") {
+      // prefer the step counter, but fall back to whatever the job last said
+      // (e.g. "first use — downloading musicgen-medium…") so nothing looks hung
+      const lg = j.log || [];
+      const last = lg.filter((l) => l.startsWith("step ")).pop() || lg[lg.length - 1];
+      status.textContent = `training… ${last ?? ""}`;
+    } else if (j.status === "done") {
+      clearInterval(trainTimer);
+      const m = j.metadata || {};
+      status.textContent =
+        `✓ done — “${j.adapter_name || "adapter"}” saved (${m.train_loss_first10 ?? "?"} → ${m.train_loss_last10 ?? "?"} loss)`;
+      btn.disabled = false;
+      loadAdapters();
+    } else {
+      clearInterval(trainTimer);
+      status.textContent = `error: ${j.error}`;
+      btn.disabled = false;
+    }
+  }, 2000);
+}
+
+async function startTrain() {
+  const status = $("#train-status");
+  const name = $("#train-name").value.trim();
+  if (!name) { status.textContent = "give the adapter a name first"; return; }
+
+  $("#btn-train").disabled = true;
+  $("#train-log").hidden = false;
+  status.textContent = "starting training job…";
+
+  try {
+    const res = await fetch("/api/train", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        name,
+        base_model: $("#train-base").value,
+        steps: +$("#train-steps").value,
+        lr: +$("#train-lr").value,
+        rank: +$("#train-rank").value,
+        batch_size: +$("#train-batch").value,
+      }),
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    watchTrainJob((await res.json()).job_id);
+  } catch (e) {
+    const attached = await reattachJobs();
+    if (!attached) {
+      status.textContent = `error: ${e.message}`;
+      $("#btn-train").disabled = false;
+    }
+  }
+}
+
+$("#btn-train").addEventListener("click", startTrain);
+
+// ---------- tabs (each tab is its own page via URL hash) ------------------------
+
+const TABS = ["library", "train", "generate", "settings"];
+let currentTab = null;
+
+function showTab(name, pushHash = true) {
+  if (!TABS.includes(name)) name = "library";
+  currentTab = name;
+  for (const t of TABS) {
+    $(`#tab-${t}`).classList.toggle("active", name === t);
+    $(`#view-${t}`).hidden = name !== t;
+  }
+  if (pushHash && location.hash !== `#/${name}`) {
+    history.replaceState(null, "", `#/${name}`);
+  }
+  document.title = `${name} · mscbox`;
+  if (name === "train") { loadAdapters(); loadStatus(); initTrainBase(); }
+  if (name === "generate") { loadAdapters(); loadHistory(); buildPromptChips(); }
+  if (name === "settings") loadSettings();
+}
+
+function tabFromHash() {
+  const m = /^#\/(library|train|generate|settings)$/.exec(location.hash);
+  return m ? m[1] : null;
+}
+window.addEventListener("hashchange", () => showTab(tabFromHash(), false));
+for (const t of TABS) {
+  $(`#tab-${t}`).addEventListener("click", () => showTab(t));
+}
+
+// ---------- settings (server-side preferences) ---------------------------------
+
+let appSettings = { base_model: "small" };
+const BASE_HELP = {
+  small: "musicgen-small — fast to train and generate; ~30s context, clips can start losing focus after ~15–20s.",
+  medium: "musicgen-medium — noticeably better long-form coherence (your 10–15s drift should improve); slower to train and generate. First use downloads the model (~2.5GB). Consider batch size 2 when training on it.",
+};
+
+async function loadSettings() {
+  try {
+    const s = await (await fetch("/api/settings")).json();
+    appSettings = { ...appSettings, ...s };
+    $("#set-base").value = appSettings.base_model || "small";
+    updateBaseHelp();
+    initTrainBase();
+  } catch { /* offline */ }
+}
+
+function updateBaseHelp() {
+  const which = $((currentTab === "settings") ? "#set-base" : "#train-base").value;
+  $("#set-base-help").textContent = BASE_HELP[which] || "";
+  const hint = $("#base-model-hint");
+  if (which === "medium") {
+    hint.hidden = false;
+    hint.textContent = "musicgen-medium selected — trains slower and needs more VRAM; batch size 2 is a safe starting point. Generation is also slower but holds coherence longer.";
+  } else hint.hidden = true;
+}
+
+async function saveBaseModel(which) {
+  appSettings.base_model = which;
+  try { await fetch("/api/settings", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ base_model: which }) });
+  } catch { /* offline; server default stays */ }
+}
+$("#set-base").addEventListener("change", (e) => {
+  saveBaseModel(e.target.value);
+  $("#set-base-help").textContent = BASE_HELP[e.target.value] || "";
+});
+
+// the train tab's base-model dropdown defaults to your saved preference
+function initTrainBase() {
+  const sel = $("#train-base");
+  if (sel && !sel.dataset.touched) sel.value = appSettings.base_model || "small";
+  updateBaseHelp();
+}
+$("#train-base").addEventListener("change", () => { updateBaseHelp(); });
+$("#train-base").addEventListener("input", () => {
+  $("#train-base").dataset.touched = "1"; // don't clobber a deliberate choice on tab switches
+});
+
+loadLibrary();
+loadAdapters();
+buildPromptChips();
+reattachJobs(); // pick up any job still running after a refresh
+loadSettings().then(() => showTab(tabFromHash() || "library"));

@@ -1,0 +1,17 @@
+[package]
+name = "mscbox-desktop"
+version = "0.1.0"
+description = "mscbox desktop shell — launches the local mscbox service and shows its UI"
+edition = "2021"
+authors = ["mscbox contributors"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+
+[profile.release]
+panic = "abort"   # smaller binary
+lto = true
+codegen-units = 1

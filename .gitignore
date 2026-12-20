@@ -1,0 +1,24 @@
+# The music library itself is user data, not repo content
+Antikue Music/
+
+# Generated / environment artifacts
+.venv/
+.pip-cache/
+build/
+dist/
+__pycache__/
+*.pyc
+*.egg-info/
+models/
+adapters/*/checkpoints/
+data/*
+!data/*.example.json
+
+# Logs (runtime + dev)
+*.log
+logs/
+
+# desktop shell (tauri)
+desktop/node_modules/
+desktop/src-tauri/target/
+rustup-init.exe
