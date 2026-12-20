@@ -185,6 +185,27 @@ pre .c { color: #5c6f7e; }              /* comments */
 .docs-h2:first-child { margin-top: 0; }
 .docs-sub { color: var(--muted); font-size: 15px; margin-bottom: 20px; }
 
+/* ---------- guide pages (generated prose) ---------- */
+.prose { font-size: 15px; }
+.prose > p, .prose li { color: #c6d2dd; line-height: 1.75; }
+.prose > p { margin-bottom: 18px; }
+.prose h3 { font-size: 17.5px; margin: 36px 0 12px; letter-spacing: -0.01em; }
+.prose ul, .prose ol { margin: 4px 0 20px 24px; }
+.prose li { margin-bottom: 9px; }
+.prose code { font-family: var(--mono); font-size: .88em; background: #0a0e13; border: 1px solid var(--line); border-radius: 5px; padding: 1px 6px; color: var(--teal-bright); white-space: nowrap; }
+.prose pre code { background: none; border: 0; padding: 0; color: #c9d7e2; font-size: 13px; white-space: pre; }
+.prose blockquote { border-left: 3px solid var(--teal); background: var(--card); padding: 14px 18px; border-radius: 0 10px 10px 0; margin: 0 0 20px; color: var(--muted); }
+.prose blockquote p { margin-bottom: 6px; }
+.prose hr { border: 0; border-top: 1px solid var(--line); margin: 40px 0; }
+.prose table {
+  background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+  border-collapse: separate; border-spacing: 0; display: block; overflow-x: auto;
+  margin: 8px 0 26px;
+}
+.prose th { background: var(--bg-soft); }
+.prose td { vertical-align: top; font-size: 14px; color: #c6d2dd; }
+.prose tr:last-child td { border-bottom: 0; }
+
 /* ---------- footer ---------- */
 footer { border-top: 1px solid var(--line); padding: 40px 0; margin-top: 40px; }
 .foot-inner { display: flex; justify-content: space-between; align-items: center; gap: 20px; flex-wrap: wrap; color: var(--muted); font-size: 13.5px; }
