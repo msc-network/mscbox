@@ -225,6 +225,8 @@ adapters/              saved LoRA fine-tunes with metadata (future stage)
 requirements.txt       pinned, verified ML stack
 ```
 
-## License
+## License & Terms
 
-[MIT](LICENSE)
+Code: [MIT](LICENSE). Full terms — including the as-is disclaimer and the copyright/responsibility
+clauses around your training material and generated audio — in [docs/TERMS.md](docs/TERMS.md)
+(also at [mscbox.com/terms.html](https://mscbox.com/terms.html)).
