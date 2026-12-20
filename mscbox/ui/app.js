@@ -1170,7 +1170,24 @@ for (const t of TABS) {
 
 // ---------- settings (server-side preferences) ---------------------------------
 
-let appSettings = { base_model: "small" };
+let appSettings = { base_model: "small", caption_engine: "clap" };
+const CAP_ENGINES = {
+  clap: "CLAP — scores your audio against a small fixed phrase list. Instant, no download; captions are generic and you refine them by hand.",
+  moss: "MOSS-Audio-4B — writes free-form descriptions (genre, mood, instrumentation, tempo feel, production). Much better LoRA training text, but ~8 GB one-time download and several seconds per track. First auto-caption run shows the download progress in its log.",
+};
+
+async function loadCaptionEngines() {
+  try {
+    const d = await (await fetch("/api/caption-engines")).json();
+    for (const e of d.engines || []) {
+      const opt = document.querySelector(`#set-capengine option[value="${e.id}"]`);
+      if (!opt) continue;
+      opt.textContent = e.installed
+        ? `${e.name} — installed`
+        : `${e.name} (downloads on first use)`;
+    }
+  } catch { /* offline */ }
+}
 const BASE_HELP = {
   small: "musicgen-small — fast to train and generate; ~30s context, clips can start losing focus after ~15–20s.",
   medium: "musicgen-medium — noticeably better long-form coherence (your 10–15s drift should improve); slower to train and generate. First use downloads the model (~2.5GB). Consider batch size 2 when training on it.",
@@ -1183,7 +1200,19 @@ async function loadSettings() {
     $("#set-base").value = appSettings.base_model || "small";
     updateBaseHelp();
     initTrainBase();
+    loadCaptionEngines().then(() => {
+      const sel = $("#set-capengine");
+      if (sel) {
+        sel.value = appSettings.caption_engine === "moss" ? "moss" : "clap";
+        updateCapEngineHelp();
+      }
+    });
   } catch { /* offline */ }
+}
+
+function updateCapEngineHelp() {
+  const el = $("#set-capengine-help");
+  if (el) el.textContent = CAP_ENGINES[$("#set-capengine")?.value || "clap"] || "";
 }
 
 function updateBaseHelp() {
@@ -1206,6 +1235,14 @@ async function saveBaseModel(which) {
 $("#set-base").addEventListener("change", (e) => {
   saveBaseModel(e.target.value);
   $("#set-base-help").textContent = BASE_HELP[e.target.value] || "";
+});
+
+$("#set-capengine")?.addEventListener("change", async (e) => {
+  updateCapEngineHelp();
+  try { await fetch("/api/settings", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ caption_engine: e.target.value }) });
+  } catch { /* offline; server default stays */ }
 });
 
 // the train tab's base-model dropdown defaults to your saved preference

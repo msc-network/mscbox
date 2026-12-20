@@ -64,6 +64,7 @@ class ScanRequest(BaseModel):
 
 class SettingsUpdate(BaseModel):
     base_model: str | None = None
+    caption_engine: str | None = None  # "clap" (default) or "moss"
 
 
 def create_app(manifest_path: str | Path | None = None,
@@ -81,12 +82,12 @@ def create_app(manifest_path: str | Path | None = None,
     settings_path = manifest_path.parent / "settings.json"
     state = {"manifest": None, "models_cached": {}, "jobs": {}, "cancel_events": {},
              "train_busy": False, "prep_busy": False, "cap_busy": False,
-             "settings": {"base_model": "small"}}
+             "settings": {"base_model": "small", "caption_engine": "clap"}}
     try:
         if settings_path.exists():
             loaded = json.loads(settings_path.read_text(encoding="utf-8"))
             state["settings"].update({k: v for k, v in loaded.items()
-                                      if k in ("base_model",)})
+                                      if k in ("base_model", "caption_engine")})
     except (OSError, json.JSONDecodeError):
         pass
     jobs_lock = threading.Lock()
@@ -265,14 +266,23 @@ def create_app(manifest_path: str | Path | None = None,
         if index < 0 or index >= len(manifest["tracks"]):
             raise HTTPException(404, "Track not found")
         track = manifest["tracks"][index]
+        engine = state["settings"].get("caption_engine", "clap")
+        if engine == "moss":
+            from .captioning import moss_installed
+            if not moss_installed():
+                raise HTTPException(
+                    409, "MOSS model (~8 GB) is not downloaded yet — run "
+                         "\u2728 Auto-caption (it downloads the model on first use), then retry")
         try:
-            result = suggest_caption(track["path"])
+            result = suggest_caption(track["path"], engine=engine)
         except Exception as e:
             raise HTTPException(500, f"Auto-caption failed: {e}")
         if result["caption"]:
             track["caption"] = result["caption"]
-        # persist suggested phrases as keyword tags (strings only)
-        track["tags"] = [p for p, _ in result["tags"]]
+        # persist suggested phrases as keyword tags (strings only);
+        # MOSS returns no phrase list, so keep existing tags then
+        if result["tags"]:
+            track["tags"] = [p for p, _ in result["tags"]]
         _save_manifest(manifest)
         return {"ok": True, "caption": result["caption"], "tags": result["tags"]}
 
@@ -288,14 +298,24 @@ def create_app(manifest_path: str | Path | None = None,
                        if t.get("included", True)
                        and (not t.get("caption") or not t.get("tags"))]
             log.append(f"{len(targets)} track(s) missing captions/tags")
+            engine = state["settings"].get("caption_engine", "clap")
+            if engine == "moss":
+                from .captioning import moss_installed
+                log.append("engine: MOSS-Audio-4B — free-form descriptive captions")
+                if not moss_installed():
+                    log.append("downloading MOSS weights (~8 GB) on first use \u2014 this only happens once\u2026")
+            else:
+                log.append("engine: CLAP (laion/clap-htsat-fused) — fast phrase suggestions")
             done = failed = 0
             for n, track in enumerate(targets, 1):
                 try:
-                    result = suggest_caption(track["path"])
+                    result = suggest_caption(track["path"], engine=engine)
                     if result["caption"]:
                         track["caption"] = result["caption"]
-                    # persist suggested phrases as keyword tags (strings only)
-                    track["tags"] = [p for p, _ in result["tags"]]
+                    # persist suggested phrases as keyword tags (strings only);
+                    # MOSS returns no phrase list, so keep existing tags then
+                    if result["tags"]:
+                        track["tags"] = [p for p, _ in result["tags"]]
                     done += 1
                     log.append(f"[{n}/{len(targets)}] {track['relpath']} -> {result['caption']}")
                 except Exception as e:
@@ -738,8 +758,24 @@ def create_app(manifest_path: str | Path | None = None,
     def get_settings():
         return dict(state["settings"])
 
+    @app.get("/api/caption-engines")
+    def caption_engines():
+        """Available captioning backends and whether their weights are local."""
+        from .captioning import MOSS_MODEL_ID, moss_installed
+        return {"engines": [
+            {"id": "clap", "name": "CLAP (fast)", "installed": True,
+             "description": "laion/clap-htsat-fused \u2014 scores a fixed phrase vocabulary; instant, no download."},
+            {"id": "moss", "name": "MOSS-Audio-4B (descriptive)",
+             "installed": moss_installed(), "model_id": MOSS_MODEL_ID,
+             "description": "OpenMOSS-Team/MOSS-Audio-4B-Instruct \u2014 writes free-form descriptions; ~8 GB download on first use, slower per track."},
+        ]}
+
     @app.post("/api/settings")
     def update_settings(upd: SettingsUpdate):
+        if upd.caption_engine is not None:
+            if upd.caption_engine not in ("clap", "moss"):
+                raise HTTPException(422, "caption_engine must be 'clap' or 'moss'")
+            state["settings"]["caption_engine"] = upd.caption_engine
         if upd.base_model is not None:
             from .training import BASE_MODELS, resolve_base_model
             resolved = resolve_base_model(upd.base_model)

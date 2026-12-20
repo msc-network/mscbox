@@ -95,9 +95,15 @@ def _embeddings(out):
     raise RuntimeError(f"cannot extract CLAP embeddings from {type(out)}")
 
 
-def suggest_caption(path: str | Path, top_k: int = 4,
-                    threshold: float = 0.20) -> dict:
-    """Return {"caption": str, "tags": [(phrase, score), ...]} for a track."""
+def suggest_caption(path: str | Path, engine: str = "clap",
+                    top_k: int = 4, threshold: float = 0.20) -> dict:
+    """Return {"caption": str, "tags": [(phrase, score), ...]} for a track.
+
+    ``engine`` selects the captioning backend: "clap" (default, fast,
+    zero-shot phrase vocabulary) or "moss" (MOSS-Audio-4B free-form captions).
+    """
+    if engine == "moss":
+        return moss_caption(path)
     import torch
 
     model = _get_model()
@@ -119,3 +125,79 @@ def suggest_caption(path: str | Path, top_k: int = 4,
     top = [(TAG_PHRASES[i], round(float(sims[i]), 3)) for i in order[:top_k]]
     kept = [p for p, s in top if s >= threshold][:top_k]
     return {"caption": ", ".join(kept), "tags": top}
+
+
+# ---------------------------------------------------------------------------
+# Optional heavyweight engine: MOSS-Audio-4B free-form captions.
+# Generates a natural-language description (genre, mood, instrumentation,
+# tempo feel, production) instead of picking from the fixed phrase list above.
+# ~8 GB weights, downloaded on first use; several seconds per track on GPU.
+# ---------------------------------------------------------------------------
+
+MOSS_MODEL_ID = "OpenMOSS-Team/MOSS-Audio-4B-Instruct"
+_MOSS_SNIFF_SECONDS = 30.0
+_MOSS_PROMPT = (
+    "You are writing a training caption for an AI music generator. "
+    "Describe this music in one or two detailed sentences: genre and style, "
+    "mood, instrumentation, tempo and rhythmic feel, and production "
+    "characteristics. Do not use bullet points."
+)
+_MOSS = None  # (model, processor) singleton
+
+
+def moss_installed() -> bool:
+    """True when MOSS weights appear in the local HuggingFace cache."""
+    import os
+    hf_home = os.environ.get("HF_HOME")
+    hub = (Path(hf_home) / "hub") if hf_home else (Path.home() / ".cache" / "huggingface" / "hub")
+    snap_dir = hub / f"models--{MOSS_MODEL_ID.replace('/', '--')}" / "snapshots"
+    if not snap_dir.exists():
+        return False
+    for snapshot in snap_dir.iterdir():
+        for f in snapshot.rglob("*.safetensors"):
+            try:
+                if f.stat().st_size > 100_000_000:  # a real weight shard, not a pointer
+                    return True
+            except OSError:
+                continue
+    return False
+
+
+def _get_moss():
+    global _MOSS
+    if _MOSS is not None:
+        return _MOSS
+    import torch
+    from .moss.modeling_moss_audio import MossAudioModel
+    from .moss.processing_moss_audio import MossAudioProcessor
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    model = MossAudioModel.from_pretrained(
+        MOSS_MODEL_ID, trust_remote_code=True, torch_dtype="auto",
+        device_map=device)
+    model.eval()
+    proc = MossAudioProcessor.from_pretrained(MOSS_MODEL_ID, trust_remote_code=True)
+    _MOSS = (model, proc)
+    return _MOSS
+
+
+def moss_caption(path: str | Path) -> dict:
+    """Free-form caption via MOSS-Audio. Returns the same shape as CLAP."""
+    import torch
+    model, proc = _get_moss()
+    sr = int(getattr(proc.config, "mel_sr", 16000) or 16000)
+    audio = _load_audio(path, seconds=_MOSS_SNIFF_SECONDS)
+    with torch.no_grad():
+        inputs = proc(text=_MOSS_PROMPT, audios=[audio], return_tensors="pt")
+        inputs = {k: (v.to(model.device) if hasattr(v, "to") else v)
+                  for k, v in inputs.items()}
+        if inputs.get("audio_data") is not None:
+            inputs["audio_data"] = inputs["audio_data"].to(model.dtype)
+        audio_input_mask = inputs["input_ids"] == proc.audio_token_id
+        inputs["audio_input_mask"] = audio_input_mask
+        generated_ids = model.generate(**inputs, max_new_tokens=160,
+                                       num_beams=1, use_cache=True,
+                                       do_sample=False)
+        input_len = inputs["input_ids"].shape[1]
+        text = proc.decode(generated_ids[0, input_len:], skip_special_tokens=True)
+    text = " ".join(str(text).split()).strip()
+    return {"caption": text or None, "tags": []}

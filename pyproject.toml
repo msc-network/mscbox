@@ -35,6 +35,8 @@ ml = [
     "xformers==0.0.35",
     "soundfile",
     "imageio-ffmpeg",
+    # MOSS-Audio caption engine (mscbox.moss vendored code)
+    "tiktoken",
 ]
 app = [
     "fastapi",
