@@ -424,6 +424,69 @@ $("#btn-clearcaps").addEventListener("click", async () => {
   }
 });
 
+// ---------- caption export / import -------------------------------------------
+// Captions live in the manifest, so a Clear Library (or moving machines) loses
+// them. Export writes a portable JSON keyed by content hash; import re-applies
+// it to whatever currently matches.
+
+$("#btn-exp-caps").addEventListener("click", async () => {
+  const withCaps = tracks.filter((t) => t.caption || (t.tags && t.tags.length)).length;
+  if (!withCaps) { flashSaveStatus("nothing to export — no captions yet"); return; }
+  try {
+    const res = await fetch("/api/captions/export");
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    // prefer the server's timestamped filename from Content-Disposition
+    let name = `mscbox-captions-${new Date().toISOString().slice(0, 19).replace(/[:T]/g, "")}.json`;
+    const cd = res.headers.get("Content-Disposition") || "";
+    const m = cd.match(/filename="([^"]+)"/);
+    if (m) name = m[1];
+    const blob = await res.blob();
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    flashSaveStatus(`exported ${withCaps} caption(s)`);
+  } catch (e) {
+    flashSaveStatus(`export failed: ${e.message}`);
+  }
+});
+
+$("#btn-imp-caps").addEventListener("click", () => $("#imp-caps-file").click());
+
+$("#imp-caps-file").addEventListener("change", async (ev) => {
+  const file = ev.target.files && ev.target.files[0];
+  ev.target.value = ""; // allow re-picking the same file
+  if (!file) return;
+  let payload;
+  try {
+    payload = JSON.parse(await file.text());
+  } catch (e) {
+    flashSaveStatus("import failed: not valid JSON");
+    return;
+  }
+  const overwrite = confirm(
+    `Import "${file.name}"?\n\nOK — overwrite existing captions where they differ.\nCancel — only fill tracks that have no caption yet.`);
+  try {
+    const res = await fetch(`/api/captions/import?overwrite=${overwrite ? "true" : "false"}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    const r = await res.json();
+    let msg = `imported ${r.applied} caption(s), matched ${r.matched}`;
+    if (r.unmatched_count) msg += `, ${r.unmatched_count} unmatched`;
+    flashSaveStatus(msg);
+    jobStatus("");
+    await loadLibrary();
+  } catch (e) {
+    flashSaveStatus(`import failed: ${e.message}`);
+  }
+});
+
 // ---------- generation view ---------------------------------------------------
 
 function fmtGenDur(sec) {

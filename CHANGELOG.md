@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Caption export/import in the Library toolbar: **Export captions** downloads every caption and tag as a portable JSON file (keyed by content hash, with filename for humans); **Import captions** re-applies it to matching tracks after a library reset or on another machine — hashes are authoritative, filenames are the fallback, and you choose overwrite-vs-fill-blanks at import time
+- `docs/FEATURE_IDEAS.md` — running wishlist so good ideas stop getting lost between sessions
+
 ### Fixed
 - External links open in the system browser again inside the desktop app: Tauri 2 gates commands from remote origins behind explicit ACL permissions, and `open_external` had none — added an app-level permission (`allow-open-external`) wired into the default capability
 

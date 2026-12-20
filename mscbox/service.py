@@ -18,7 +18,7 @@ import uuid
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
@@ -408,6 +408,91 @@ def create_app(manifest_path: str | Path | None = None,
                 cleared += 1
         _save_manifest(manifest)
         return {"ok": True, "cleared": cleared}
+
+    # ---- API: caption export / import ------------------------------------------
+    @app.get("/api/captions/export")
+    def captions_export():
+        """Download every non-empty caption/tags as a portable JSON file.
+
+        Entries are keyed by content hash (the same key the manifest uses to
+        merge on rescan), with filename and relpath recorded for humans, so
+        they can be re-applied after a library reset — or on another machine.
+        """
+        from datetime import datetime, timezone
+        manifest = _load_manifest()
+        entries = []
+        for t in manifest.get("tracks", []):
+            caption = (t.get("caption") or "").strip()
+            tags = [x for x in (t.get("tags") or []) if str(x).strip()]
+            if not caption and not tags:
+                continue
+            entries.append({
+                "content_hash": t.get("content_hash"),
+                "filename": Path(t["path"]).name,
+                "relpath": t.get("relpath"),
+                "caption": caption or None,
+                "tags": tags,
+            })
+        payload = {
+            "schema_version": 1,
+            "kind": "mscbox-captions",
+            "exported_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "library_root": manifest.get("library_root") or "",
+            "tracks": entries,
+        }
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        return JSONResponse(payload, headers={
+            "Content-Disposition": f'attachment; filename="mscbox-captions-{stamp}.json"'
+        })
+
+    @app.post("/api/captions/import")
+    def captions_import(payload: dict, overwrite: bool = False):
+        """Re-apply a previously exported caption file onto the current library.
+
+        Matches by content hash first (irrefutable), then falls back to an exact
+        filename match when exactly one candidate exists. Tracks that already
+        have a caption are left alone unless ``overwrite=true``.
+        """
+        if payload.get("kind") != "mscbox-captions":
+            raise HTTPException(400, "Not an mscbox captions file")
+        entries = payload.get("tracks") or []
+        manifest = _load_manifest()
+        by_hash: dict[str, list] = {}
+        by_name: dict[str, list] = {}
+        for t in manifest.get("tracks", []):
+            h = t.get("content_hash")
+            if h:
+                by_hash.setdefault(h, []).append(t)
+            try:
+                by_name.setdefault(Path(t["path"]).name, []).append(t)
+            except KeyError:
+                pass
+        matched = applied = 0
+        unmatched: list[str] = []
+        for e in entries:
+            candidates = []
+            h = e.get("content_hash")
+            if h and h in by_hash:
+                candidates = by_hash[h]
+            else:
+                fn = e.get("filename")
+                if fn and len(by_name.get(fn, [])) == 1:
+                    candidates = by_name[fn]
+            if not candidates:
+                unmatched.append(e.get("filename") or "?")
+                continue
+            matched += 1
+            for t in candidates:
+                cap = (e.get("caption") or "").strip()
+                if cap and (overwrite or not (t.get("caption") or "").strip()):
+                    t["caption"] = cap
+                    applied += 1
+                tags = [x for x in (e.get("tags") or []) if str(x).strip()]
+                if tags and (overwrite or not t.get("tags")):
+                    t["tags"] = tags
+        _save_manifest(manifest)
+        return {"ok": True, "matched": matched, "applied": applied,
+                "unmatched": unmatched[:20], "unmatched_count": len(unmatched)}
 
     # ---- API: adapters -------------------------------------------------------
     @app.get("/api/adapters")
