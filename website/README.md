@@ -1,4 +1,4 @@
-# mscbox website
+# mscbox website (mscbox.com)
 
 Static marketing + API documentation site. No build step — plain HTML/CSS, so it
 can be hosted anywhere for free. Branding assets live in `assets/` (copied from
