@@ -29,7 +29,7 @@ jobs:
           if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
             gh release create "$tag" -R "$repo" \
               --title "mscbox ${tag#v}" \
-              --notes "See [CHANGELOG.md](https://github.com/msc-network/mscbox/blob/main/CHANGELOG.md) for details. The Windows installer needs no prerequisites; on first start mscbox downloads its Python runtime and ML stack once, then works offline."
+              --notes "See [CHANGELOG.md](https://github.com/msc-network/mscbox/blob/main/CHANGELOG.md) for details. No prerequisites needed: on first start mscbox downloads its Python runtime and ML stack once, then runs fully offline. Later app updates refresh the environment automatically."
           fi
 
   pypi:

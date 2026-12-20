@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import subprocess
 import time
@@ -49,10 +50,10 @@ def _parse_filename(name: str) -> tuple[str | None, str | None, str | None]:
     """Best-effort parse of 'CATnnn_nn - Artist - Title' style filenames.
 
     Returns (catalog_code, artist, title); any element may be None.
-    Handles patterns seen in the Antikue library:
-      ABST013_02 - Antikue - Brknhrt.wav
-      ANT004_01 - Antikue - 1964 Takedown.wav
-      1. Antikue - 20240210 v.2.wav
+    Handles patterns seen in real-world music libraries:
+      ABST013_02 - Artist Name - Brknhrt.wav
+      MYLBL004_01 - Artist Name - 1964 Takedown.wav
+      1. Artist Name - 20240210 v.2.wav
     """
     stem = Path(name).stem
 
@@ -243,7 +244,9 @@ def save_manifest(manifest_path: str | Path, library_root: str, entries: list[Tr
         "tracks": [asdict(e) for e in entries],
     }
     manifest_path = Path(manifest_path)
-    tmp = manifest_path.with_suffix(".json.tmp")
+    # unique per write so two processes (e.g. overlapping servers) can never
+    # collide on the temp name and trip a WinError 32 on replace()
+    tmp = manifest_path.with_name(f"{manifest_path.name}.{os.getpid()}-{time.time_ns()}.tmp")
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2, ensure_ascii=False)
     tmp.replace(manifest_path)

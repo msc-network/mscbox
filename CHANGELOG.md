@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-20
+
+### Fixed
+- The desktop shell now **replaces stale backends** holding port 8765 instead of blindly attaching to whatever answers: an old-version or leftover server can no longer serve a mismatched UI (the "regressed header" / missing-captioning symptom), and the app attaches cleanly when the running server already matches its own version
+- Managed-environment refresh actually **upgrades** mscbox now (`uv pip install -P mscbox`): previously an older installed release satisfied the unpinned spec and was kept forever — how a stale 0.1.0 survived several app versions
+- The system-python health probe runs from a neutral working directory, so a stray source tree can no longer fake a healthy install
+- Manifest saves use unique temp file names — fixes `WinError 32` collisions when two server processes wrote at the same time
+
+### Changed
+- Release-notes template clarified: first-run download is one-time; later app updates refresh the environment automatically
+- Shipped example text no longer references a personal artist name (filename-parser docs use generic examples)
+
 ## [0.1.3] - 2026-12-20
 
 ### Fixed

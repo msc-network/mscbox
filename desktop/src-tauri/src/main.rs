@@ -90,6 +90,76 @@ fn server_ready() -> bool {
     }).is_ok()
 }
 
+/// Is anything accepting TCP connections on the mscbox port?
+fn port_busy() -> bool {
+    TcpStream::connect(("127.0.0.1", PORT)).is_ok()
+}
+
+/// Fetch `/api/status` from whatever listens on the port and extract its
+/// `version` field. Returns None when nothing answers or the responder is not
+/// an mscbox service (older releases lack the field entirely).
+fn port_server_version() -> Option<String> {
+    let mut stream = TcpStream::connect(("127.0.0.1", PORT)).ok()?;
+    stream.set_read_timeout(Some(Duration::from_millis(800))).ok();
+    let req = format!("GET /api/status HTTP/1.1\r\nHost: 127.0.0.1:{PORT}\r\nConnection: close\r\n\r\n");
+    stream.write_all(req.as_bytes()).ok()?;
+    let mut body = String::new();
+    let mut buf = [0u8; 512];
+    while body.len() < 4096 {
+        match stream.read(&mut buf) {
+            Ok(0) => break,
+            Ok(n) => body.push_str(&String::from_utf8_lossy(&buf[..n])),
+            Err(_) => break,
+        }
+    }
+    let key = "\"version\"";
+    let start = body.find(key)? + key.len();
+    let colon = body[start..].find(':')? + start;
+    let q1 = body[colon..].find('"')? + colon;
+    let rest = &body[q1 + 1..];
+    let q2 = rest.find('"')?;
+    Some(rest[..q2].to_string())
+}
+
+/// Kill whatever process is LISTENING on the mscbox port so a stale backend
+/// (old app version, leftover dev server, or an unrelated program) cannot keep
+/// answering on it. Windows: netstat -ano + taskkill; elsewhere lsof/kill.
+fn kill_port_listener(report: &Status) {
+    #[cfg(windows)]
+    {
+        let out = match no_console(Command::new("netstat")).args(["-ano"]).output() {
+            Ok(o) => o,
+            Err(_) => return,
+        };
+        let suffix = format!(":{PORT}");
+        let mut pids: Vec<String> = vec![];
+        for line in String::from_utf8_lossy(&out.stdout).lines() {
+            let parts: Vec<&str> = line.split_whitespace().collect();
+            if parts.len() == 5 && parts[3] == "LISTENING" && parts[1].ends_with(&suffix) {
+                let pid = parts[4].to_string();
+                if !pids.contains(&pid) { pids.push(pid); }
+            }
+        }
+        for pid in &pids {
+            report.phase("info", &format!("stopping process {pid} on port {PORT}"));
+            let _ = no_console(Command::new("taskkill"))
+                .args(["/F", "/T", "/PID", pid]).status();
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        if let Ok(out) = no_console(Command::new("lsof")).args(["-ti", &format!("tcp:{PORT}")]).output() {
+            if out.status.success() {
+                for pid in String::from_utf8_lossy(&out.stdout).lines().filter(|s| !s.is_empty()) {
+                    let _ = no_console(Command::new("kill")).arg(pid).status();
+                }
+            }
+        } else {
+            let _ = no_console(Command::new("fuser")).args(["-k", &format!("{PORT}/tcp")]).status();
+        }
+    }
+}
+
 // ---------------------------------------------------------------------------
 // data home — mirrors mscbox/paths.py so the shell and service agree on where
 // the managed environment lives (MSCBOX_HOME override, then platform dirs)
@@ -216,9 +286,11 @@ fn spawn_and_wait(
 
 fn quick_health(py: &Path, report: &Status) -> bool {
     // cheap check: package AND its web deps importable in this interpreter
-    // (no torch import). Checking fastapi too avoids picking an interpreter
-    // that only sees mscbox via a stray cwd/source tree.
+    // (no torch import). The probe runs from a neutral cwd so an accidental
+    // source tree in the caller's working directory can't fake a healthy
+    // install; checking fastapi too avoids interpreters missing web deps.
     let ok = no_console(Command::new(py))
+        .current_dir(std::env::temp_dir())
         .args([
             "-c",
             "import importlib.util as u, sys; sys.exit(0 if all(u.find_spec(m) for m in ('mscbox','fastapi')) else 1)",
@@ -362,6 +434,11 @@ fn managed_env(report: &Status) -> Option<Child> {
         "--python".into(),
         py.to_string_lossy().to_string(),
     ];
+    // force mscbox itself to upgrade — an older version already in the env
+    // would otherwise "satisfy" the unpinned spec and be kept forever, which
+    // is exactly how a stale 0.1.0 survived several app releases.
+    args.push("-P".into());
+    args.push("mscbox".into());
     if has_nvidia_gpu() && !spec.contains("index-url") {
         report.phase("info", "NVIDIA GPU detected — using PyTorch CUDA wheels");
         args.push("--extra-index-url".into());
@@ -404,7 +481,48 @@ fn managed_env(report: &Status) -> Option<Child> {
 // full resolution chain — runs on a background thread after the window opens
 // ---------------------------------------------------------------------------
 
-fn resolve_backend(report: &Status) -> Option<Child> {
+/// Outcome of backend resolution: either we own a freshly spawned child, or an
+/// up-to-date server was already running on the port and we attach to it.
+enum Resolution {
+    Attached,
+    Spawned(Child),
+    Failed,
+}
+
+fn resolve_backend(report: &Status) -> Resolution {
+    // 0. something may already own the port from an earlier run — a stale
+    //    backend answering there would otherwise masquerade as "ready" forever
+    //    and serve mismatched UI/code. Same version ⇒ attach; else replace.
+    if port_busy() {
+        let expected = env!("CARGO_PKG_VERSION");
+        match port_server_version() {
+            Some(v) if v == expected => {
+                report.phase(
+                    "info",
+                    &format!("mscbox {v} is already running on port {PORT} — using it"),
+                );
+                return Resolution::Attached;
+            }
+            Some(v) => report.phase(
+                "warn",
+                &format!("stale mscbox {v} is holding port {PORT} — replacing it"),
+            ),
+            None => report.phase(
+                "info",
+                &format!("port {PORT} is busy — clearing it before starting"),
+            ),
+        }
+        kill_port_listener(&report);
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while port_busy() {
+            if Instant::now() > deadline {
+                report.phase("warn", "the port did not free up in time — continuing anyway");
+                break;
+            }
+            thread::sleep(Duration::from_millis(300));
+        }
+    }
+
     // 1. explicit override wins
     if let Ok(cmd) = std::env::var("MSCBOX_BACKEND") {
         report.phase("info", &format!("using backend from $MSCBOX_BACKEND: {cmd}"));
@@ -419,7 +537,7 @@ fn resolve_backend(report: &Status) -> Option<Child> {
             let mut c = Command::new(prog);
             c.args(&parts[1..]).arg("--port").arg(PORT.to_string()).arg("--no-browser");
             if let Some(child) = spawn_and_wait(&mut c, report, Duration::from_secs(90)) {
-                if server_ready() { return Some(child); }
+                if server_ready() { return Resolution::Spawned(child); }
                 report.phase("warn", "MSCBOX_BACKEND did not answer — falling through");
             }
         }
@@ -434,7 +552,7 @@ fn resolve_backend(report: &Status) -> Option<Child> {
                 let mut c = Command::new(&sidecar);
                 c.arg("--port").arg(PORT.to_string()).arg("--no-browser");
                 if let Some(child) = spawn_and_wait(&mut c, report, Duration::from_secs(120)) {
-                    if server_ready() { return Some(child); }
+                    if server_ready() { return Resolution::Spawned(child); }
                     report.phase("warn", "bundled backend did not answer — falling through");
                 }
             }
@@ -451,7 +569,7 @@ fn resolve_backend(report: &Status) -> Option<Child> {
                     c.arg("-m").arg("mscbox").arg("serve")
                         .arg("--port").arg(PORT.to_string()).arg("--no-browser");
                     if let Some(child) = spawn_and_wait(&mut c, report, Duration::from_secs(90)) {
-                        if server_ready() { return Some(child); }
+                        if server_ready() { return Resolution::Spawned(child); }
                         report.phase("warn", "system python did not answer — falling through");
                     }
                 }
@@ -460,7 +578,10 @@ fn resolve_backend(report: &Status) -> Option<Child> {
     }
 
     // 4. managed uv environment (the default for end users)
-    managed_env(report)
+    match managed_env(report) {
+        Some(child) => Resolution::Spawned(child),
+        None => Resolution::Failed,
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -527,12 +648,13 @@ fn main() {
             thread::spawn(move || {
                 let report = Status { tx };
                 match resolve_backend(&report) {
-                    Some(child) => {
+                    Resolution::Attached => {} // server already running; nothing to own
+                    Resolution::Spawned(child) => {
                         if let Ok(mut guard) = handle.state::<BackendChild>().0.lock() {
                             *guard = Some(child);
                         }
                     }
-                    None => report.phase(
+                    Resolution::Failed => report.phase(
                         "error",
                         "no backend could be started — see the messages above",),
                 }
