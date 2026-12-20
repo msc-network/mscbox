@@ -1,11 +1,21 @@
 :root {
+  color-scheme: dark;
   --bg: #14161a;
   --panel: #1d2026;
   --border: #2c313a;
   --text: #e8eaed;
   --muted: #8b93a1;
-  --accent: #7aa2f7;
+  --accent: #0094AA; /* logo teal */
   --ok: #9ece6a;
+}
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #eef0f4;
+  --panel: #ffffff;
+  --border: #d3d8e0;
+  --text: #1c2026;
+  --muted: #5b6472;
+  --ok: #4f8a3d;
 }
 * { box-sizing: border-box; }
 body {
@@ -13,11 +23,29 @@ body {
   font: 14px/1.5 system-ui, "Segoe UI", sans-serif;
 }
 header {
-  display: flex; align-items: baseline; gap: 16px;
+  display: flex; align-items: center; gap: 16px;
   padding: 14px 20px; border-bottom: 1px solid var(--border);
 }
 h1 { font-size: 18px; margin: 0; letter-spacing: .5px; display: flex; align-items: center; gap: 9px; }
 h1 .logo { height: 30px; width: auto; display: block; }
+h1 .logo-light { display: none; }
+html[data-theme="light"] h1 .logo-dark { display: none; }
+html[data-theme="light"] h1 .logo-light { display: block; }
+.header-right {
+  margin-left: auto; display: flex; align-items: center; gap: 14px;
+}
+/* segmented theme picker */
+.seg {
+  display: inline-flex; border: 1px solid var(--border);
+  border-radius: 6px; overflow: hidden; background: var(--panel);
+}
+.seg button {
+  background: transparent; border: none; color: var(--muted);
+  padding: 4px 10px; cursor: pointer; font-size: 12px;
+}
+.seg button + button { border-left: 1px solid var(--border); }
+.seg button:hover { color: var(--text); }
+.seg button.active { background: var(--accent); color: #10131a; font-weight: 600; }
 .muted { color: var(--muted); font-size: 12.5px; }
 nav { display: flex; gap: 4px; padding: 10px 20px 0; }
 nav a { text-decoration: none; color: inherit; }
@@ -71,6 +99,7 @@ caption-input, td.caption-cell input {
   padding: 6px 8px; border-radius: 6px; font-size: 13px;
 }
 td.caption-cell input.saved { border-color: var(--ok); }
+input.error-flash { border-color: #f7768e !important; box-shadow: 0 0 0 2px rgba(247, 118, 142, .25); transition: border-color .1s; }
 tr.excluded td { opacity: .45; }
 .gen-panel label { display: block; margin: 10px 0 4px; color: var(--muted); font-size: 12.5px; }
 #prompt {
@@ -183,6 +212,8 @@ button.danger {
   border-radius: 6px; cursor: pointer; padding: 3px 9px;
 }
 button.danger:hover { border-color: #f7768e; color: #f7768e; }
+/* destructive hint for the uniform toolbar style */
+#btn-clear-lib:hover:not(:disabled) { border-color: #f7768e; color: #f7768e; }
 
 /* folder loading */
 #btn-load-folder {

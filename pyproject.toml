@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "mscbox"
-version = "0.1.0"
+dynamic = ["version"]   # single source of truth: mscbox/__init__.py __version__
 description = "Local music generation and fine-tuning trained on your own recordings"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -46,6 +46,9 @@ mscbox = "mscbox.cli:main"
 
 [tool.setuptools]
 packages = ["mscbox"]
+
+[tool.setuptools.dynamic]
+version = { attr = "mscbox.__version__" }
 
 [tool.setuptools.package-data]
 mscbox = ["ui/*"]

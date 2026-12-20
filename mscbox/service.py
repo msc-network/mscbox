@@ -142,8 +142,10 @@ def create_app(manifest_path: str | Path | None = None,
     @app.get("/api/status")
     def get_status():
         """Dataset status: library curation counts + clip/token cache state."""
+        from . import __version__
         tokens_dir = paths.tokens_dir()
-        out = {"tracks": 0, "included": 0, "removed": 0,
+        out = {"version": __version__,
+               "tracks": 0, "included": 0, "removed": 0,
                "clips": None, "tokens_cached": 0, "prepare_stale": False}
         try:
             m = _load_manifest()
@@ -377,6 +379,24 @@ def create_app(manifest_path: str | Path | None = None,
         _save_manifest(manifest)
         return {"ok": True}
 
+    @app.post("/api/clear-library")
+    def clear_library():
+        """Remove every track from the manifest — a fresh start.
+
+        Audio files on disk are untouched; re-scanning any folder brings them back.
+        Prepared clips and token caches are left alone (they're keyed by source).
+        """
+        try:
+            manifest = _load_manifest()
+        except HTTPException:
+            return {"ok": True, "removed": 0}
+        removed = len(manifest.get("tracks", []))
+        manifest["tracks"] = []
+        manifest["library_root"] = ""  # a clear is a full reset — forget the old root too
+        if removed or manifest_path.exists():
+            _save_manifest(manifest)
+        return {"ok": True, "removed": removed}
+
     @app.post("/api/clear-captions")
     def clear_captions():
         """Clear the caption of every track (tags are kept)."""
@@ -418,6 +438,8 @@ def create_app(manifest_path: str | Path | None = None,
             with jobs_lock:
                 state["jobs"][job_id]["log"] = list(log[-20:])
 
+        cancel_ev = threading.Event()
+        state["cancel_events"][job_id] = cancel_ev  # lets /api/jobs/{id}/cancel stop training
         try:
             with jobs_lock:
                 state["jobs"][job_id]["status"] = "training"
@@ -426,14 +448,20 @@ def create_app(manifest_path: str | Path | None = None,
             meta = train_lora(
                 name=req.name, steps=req.steps, lr=req.lr,
                 rank=req.rank, batch_size=req.batch_size,
-                base_model=base, progress=progress)
-            with jobs_lock:
-                state["jobs"][job_id].update(status="done", metadata=meta,
-                                             adapter_name=req.name)
+                base_model=base, progress=progress,
+                should_stop=lambda: cancel_ev.is_set())
+            if meta.get("cancelled"):
+                with jobs_lock:
+                    state["jobs"][job_id].update(status="cancelled")
+            else:
+                with jobs_lock:
+                    state["jobs"][job_id].update(status="done", metadata=meta,
+                                                 adapter_name=req.name)
         except Exception as e:
             with jobs_lock:
                 state["jobs"][job_id].update(status="error", error=str(e)[-500:])
         finally:
+            state["cancel_events"].pop(job_id, None)
             with jobs_lock:
                 state["train_busy"] = False
 
@@ -697,6 +725,29 @@ def create_app(manifest_path: str | Path | None = None,
             })
         out.sort(key=lambda g: g.get("created_at") or 0, reverse=True)
         return {"generations": out[:limit]}
+
+    @app.delete("/api/generations/{file_name}")
+    def delete_generation(file_name: str):
+        """Delete a generated wav and its sidecar metadata from the output folder."""
+        name = Path(file_name).name          # strip any path components
+        if not name.lower().endswith(".wav"):
+            raise HTTPException(400, "Not a .wav file")
+        wav = output_dir / name
+        if not wav.exists():
+            raise HTTPException(404, "File not found")
+        try:
+            wav.unlink()
+        except OSError as e:
+            raise HTTPException(500, f"Could not delete file: {e}")
+        removed = [name]
+        sidecar = output_dir / f"{wav.stem}.json"
+        if sidecar.exists():
+            try:
+                sidecar.unlink()
+                removed.append(sidecar.name)
+            except OSError:
+                pass  # wav is gone; a stray sidecar is harmless
+        return {"ok": True, "removed": removed}
 
     @app.get("/api/active-jobs")
     def active_jobs():

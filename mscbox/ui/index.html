@@ -9,11 +9,33 @@
 <link rel="apple-touch-icon" href="/ui/apple-touch-icon.png">
 <link rel="manifest" href="/ui/site.webmanifest">
 <link rel="stylesheet" href="/ui/style.css">
+<script>
+// apply the saved theme before first paint (no flash); default follows the OS
+(() => {
+  try {
+    const pref = localStorage.getItem("mscbox-theme") || "system";
+    const dark = pref === "dark" ||
+      (pref === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  } catch (e) { /* keep the default dark theme */ }
+})();
+</script>
 </head>
 <body>
 <header>
-  <h1><img src="/ui/mscbox-wordmark.svg" alt="mscbox" class="logo"></h1>
-  <div id="lib-stats" class="muted">loading…</div>
+  <h1>
+    <img src="/ui/mscbox-wordmark.svg" alt="mscbox" class="logo logo-dark">
+    <img src="/ui/mscbox-wordmark-light-theme.svg" alt="mscbox" class="logo logo-light">
+  </h1>
+  <div class="header-right">
+    <div id="lib-stats" class="muted">loading…</div>
+    <div id="theme-picker" class="seg" role="group" aria-label="Colour theme"
+         title="Colour theme">
+      <button type="button" data-theme-val="dark">Dark</button>
+      <button type="button" data-theme-val="light">Light</button>
+      <button type="button" data-theme-val="system">System</button>
+    </div>
+  </div>
 </header>
 
 <nav>
@@ -28,6 +50,7 @@
   <section id="view-library">
     <div class="toolbar">
       <button id="btn-load-folder" title="Scan a music folder into the library">📁 Load folder…</button>
+      <button id="btn-clear-lib" title="Remove all tracks from the library (files stay on disk)">🗑 Clear library</button>
       <button id="btn-autocap" title="Suggest captions for all untagged tracks (editable afterwards)">✨ Auto-caption untagged</button>
       <button id="btn-clearcaps" class="subtle" title="Clear the caption of every track">🧹 Clear captions</button>
       <input id="filter" type="search" placeholder="Filter by title, artist, path…">
@@ -81,6 +104,7 @@
           </select>
         </label>
         <button id="btn-train">Start training</button>
+        <button id="btn-stop-train" class="danger" hidden title="Stop after the current step and save the adapter with everything trained so far">⏹ Stop training</button>
       </div>
       <div id="train-status" class="muted"></div>
       <pre id="train-log" hidden></pre>
@@ -149,7 +173,7 @@
     <div class="adapter-panel">
       <h2>Recent generations</h2>
       <table id="history-table">
-        <thead><tr><th class="col-inc"></th><th>Prompt</th><th>Adapter</th><th class="col-dur">Dur</th></tr></thead>
+        <thead><tr><th class="col-inc"></th><th>Prompt</th><th>Adapter</th><th class="col-dur">Dur</th><th></th></tr></thead>
         <tbody id="history-body"></tbody>
       </table>
     </div>
@@ -168,6 +192,8 @@
         </select>
       </label>
       <p class="muted small" id="set-base-help"></p>
+      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
+      <p class="muted small">mscbox <span id="app-version">…</span> · <a href="https://github.com/msc-network/mscbox/blob/main/CHANGELOG.md" target="_blank" rel="noopener">changelog</a></p>
     </div>
   </section>
 </main>

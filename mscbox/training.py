@@ -197,6 +197,9 @@ def list_adapters() -> list[dict]:
     if not root.is_dir():
         return out
     for d in sorted(root.iterdir()):
+        # only real adapter folders count — stray files (e.g. README.md) don't
+        if not d.is_dir() or d.name.startswith("."):
+            continue
         meta = load_adapter_metadata(d.name) if (d / "metadata.json").exists() else None
         out.append({"name": d.name, "has_weights": (d / "lora.pt").exists(), "metadata": meta})
     return out
@@ -272,6 +275,7 @@ def train_lora(
     base_model: str = DEFAULT_BASE_MODEL,
     progress=print,
     log_every: int = 10,
+    should_stop=None,   # callable returning True → finish current step and stop early
 ) -> dict:
     """Fine-tune a LoRA adapter on the prepared/tokenized clip set."""
     from audiocraft.models import MusicGen
@@ -331,7 +335,13 @@ def train_lora(
     lm.train()
     t0 = time.time()
     losses: list[float] = []
+    stopped_early = False
     for step in range(1, steps + 1):
+        if should_stop is not None and should_stop():
+            # graceful stop: keep everything trained so far, save a partial adapter
+            stopped_early = True
+            progress(f"stop requested — saving at step {step - 1}/{steps}")
+            break
         codes_b, conds = make_batch()
         with torch.autocast(device_type=device.type, dtype=torch.bfloat16,
                             enabled=(device.type == "cuda")):
@@ -360,10 +370,15 @@ def train_lora(
                      f"| eta {eta:.0f}s")
 
     # ---- save ------------------------------------------------------------------
+    if stopped_early and not losses:
+        # stopped before a single step completed — nothing worth saving
+        return {"cancelled": True}
     metadata = {
         "base_model": base_model,
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "rank": rank, "alpha": alpha, "lr": lr, "steps": steps, "batch_size": batch_size,
+        "stopped_early": stopped_early,
+        "steps_completed": len(losses) if stopped_early else steps,
         "dataset": {
             "clips_index": str(clips_index_path),
             "n_clips": len(samples),

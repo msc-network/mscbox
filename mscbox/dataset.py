@@ -235,7 +235,9 @@ def load_manifest(manifest_path: str | Path) -> dict:
 def save_manifest(manifest_path: str | Path, library_root: str, entries: list[TrackEntry]) -> None:
     manifest = {
         "schema_version": MANIFEST_SCHEMA_VERSION,
-        "library_root": str(Path(library_root).resolve()),
+        # an explicitly cleared library has no root — don't let Path("").resolve()
+        # silently turn it into the cwd
+        "library_root": str(Path(library_root).resolve()) if library_root else "",
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "track_count": len(entries),
         "tracks": [asdict(e) for e in entries],

@@ -11,6 +11,31 @@ function fmtDur(sec) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+// ---------- colour theme ------------------------------------------------------
+
+const mqDark = matchMedia("(prefers-color-scheme: dark)");
+let themePref = (() => {
+  try { return localStorage.getItem("mscbox-theme") || "system"; } catch { return "system"; }
+})();
+
+function applyThemePref(pref) {
+  const dark = pref === "dark" || (pref === "system" && mqDark.matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  for (const b of document.querySelectorAll("#theme-picker button"))
+    b.classList.toggle("active", b.dataset.themeVal === pref);
+}
+applyThemePref(themePref);
+for (const b of document.querySelectorAll("#theme-picker button")) {
+  b.addEventListener("click", () => {
+    themePref = b.dataset.themeVal;
+    try { localStorage.setItem("mscbox-theme", themePref); } catch {}
+    applyThemePref(themePref);
+  });
+}
+mqDark.addEventListener("change", () => {
+  if (themePref === "system") applyThemePref("system");
+});
+
 // ---------- library view -----------------------------------------------------
 
 async function loadLibrary() {
@@ -21,8 +46,10 @@ async function loadLibrary() {
     tracks = data.tracks;
     preparedSources = new Set(data.prepared_sources || []);
     libraryRoot = data.library_root || "";
-    $("#lib-stats").textContent =
-      `${data.track_count} tracks · ${data.library_root}`;
+    const nTracks = data.track_count;
+    $("#lib-stats").textContent = !libraryRoot
+      ? (nTracks ? `${nTracks} tracks` : "empty library — Load folder to start")
+      : `${nTracks} track${nTracks === 1 ? "" : "s"} · ${libraryRoot}`;
     renderTracks();
   } catch (e) {
     $("#lib-stats").textContent = e.message;
@@ -64,6 +91,7 @@ function renderTracks() {
     clr.addEventListener("click", () => clearCaption(t, inp));
     const play = document.createElement("button");
     play.className = "icon-btn";
+    play.dataset.playIndex = t.index;
     play.textContent = isPlaying(t.index) ? "⏸" : "▶";
     play.title = t.included ? "Preview track" : "Preview (removed)";
     play.addEventListener("click", () => togglePreview(t, play));
@@ -132,22 +160,31 @@ let previewIndex = null;
 function isPlaying(index) {
   return !!previewAudio && !previewAudio.paused && previewIndex === index;
 }
+// Reset whichever row button currently shows ⏸ so switching tracks can't
+// leave the old track stuck on "pause" (which needed a second click to restart).
+function resetPlayButtonFor(index) {
+  const live = document.querySelector(`.icon-btn[data-play-index="${index}"]`);
+  if (live) live.textContent = "▶";
+}
 function togglePreview(t, btn) {
   if (isPlaying(t.index)) {           // same track playing → stop it
     previewAudio.pause();
+    previewIndex = null;
     btn.textContent = "▶";
     return;
   }
-  if (previewAudio) { previewAudio.pause(); }   // another track was playing
+  const prev = previewIndex;          // another track was playing — reset its button too
+  if (previewAudio) { previewAudio.pause(); }
+  if (prev !== null && prev !== t.index) resetPlayButtonFor(prev);
   const audio = new Audio(`/api/preview/${t.index}`);
   previewAudio = audio;
   previewIndex = t.index;
   btn.textContent = "⏸";
   audio.addEventListener("ended", () => {
-    if (previewIndex === t.index) btn.textContent = "▶";
+    if (previewIndex === t.index) { previewIndex = null; resetPlayButtonFor(t.index); }
   });
   audio.play().catch(() => {
-    if (previewIndex === t.index) { previewIndex = null; btn.textContent = "▶"; }
+    if (previewIndex === t.index) { previewIndex = null; resetPlayButtonFor(t.index); }
   });
 }
 
@@ -183,6 +220,12 @@ function flashSaveStatus(msg) {
   saveTimer = setTimeout(() => (el.textContent = ""), 2000);
 }
 
+// persistent status in the always-visible toolbar — for long-running jobs
+function jobStatus(msg) {
+  clearTimeout(saveTimer);
+  $("#save-status").textContent = msg || "";
+}
+
 $("#filter").addEventListener("input", renderTracks);
 $("#only-untagged").addEventListener("change", renderTracks);
 $("#show-removed").addEventListener("change", renderTracks);
@@ -197,7 +240,7 @@ $("#btn-load-folder").addEventListener("click", async () => {
     const res = await fetch("/api/pick-folder", { method: "POST" });
     if (!res.ok) throw new Error();
     const { job_id } = await res.json();
-    status.textContent = "waiting for folder selection…";
+    jobStatus("📁 waiting for folder selection…");
     $("#scan-panel").hidden = true;
     const pickTimer = setInterval(async () => {
       let j;
@@ -205,6 +248,7 @@ $("#btn-load-folder").addEventListener("click", async () => {
       catch { return; }
       if (j.status === "done") {
         clearInterval(pickTimer);
+        jobStatus("");
         status.textContent = "";
         const folder = (j.metadata || {}).folder;
         if (!folder) return; // user cancelled
@@ -228,32 +272,55 @@ $("#btn-load-folder").addEventListener("click", async () => {
   }
 });
 
+$("#btn-clear-lib").addEventListener("click", async () => {
+  const n = tracks.length;
+  if (!n) { flashSaveStatus("library is already empty"); return; }
+  if (!confirm(`Remove all ${n} track(s) from the library?\nYour audio files stay on disk — load any folder again to bring them back.`)) return;
+  try {
+    const res = await fetch("/api/clear-library", { method: "POST" });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    $("#scan-folder").value = "";
+    flashSaveStatus("library cleared — files untouched");
+    await loadLibrary();
+  } catch (e) {
+    flashSaveStatus(`clear failed: ${e.message}`);
+  }
+});
+
 // Job watchers are separate from the start functions so a page refresh can
 // reattach to jobs that are still running server-side (see reattachJobs).
 
 let scanTimer;
-function watchScanJob(jobId) {
+function watchScanJob(jobId, folderLabel) {
   const btn = $("#btn-scan");
   const status = $("#scan-status");
   btn.disabled = true;
   clearInterval(scanTimer);
+  const t0 = Date.now();
+  jobStatus(`🔍 scanning — probing audio files…`);
   scanTimer = setInterval(async () => {
     let j;
     try { j = await (await fetch(`/api/jobs/${jobId}`)).json(); }
     catch { return; }
+    const label = folderLabel || j.folder || "";
     if (j.status === "done") {
       clearInterval(scanTimer);
+      jobStatus("");
       const m = j.metadata || {};
       status.textContent =
         `✓ ${m.total} tracks (${m.new_files ?? 0} new, ${m.kept_captions ?? 0} captions kept)`;
+      flashSaveStatus(`scan complete — ${m.total} tracks in library`);
       btn.disabled = false;
       await loadLibrary();
     } else if (j.status === "error") {
       clearInterval(scanTimer);
+      jobStatus("");
       status.textContent = `error: ${j.error}`;
+      flashSaveStatus(`scan failed ✗ — see library tab`);
       btn.disabled = false;
     } else {
-      status.textContent = "scanning… (probing files)";
+      const s = Math.round((Date.now() - t0) / 1000);
+      jobStatus(`🔍 scanning${label ? ` ${label}` : ""} — probing audio files… (${s}s)`);
     }
   }, 1500);
 }
@@ -273,7 +340,7 @@ async function startScan() {
       body: JSON.stringify({ folder, restore_removed: $("#scan-restore").checked }),
     });
     if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
-    watchScanJob((await res.json()).job_id);
+    watchScanJob((await res.json()).job_id, folder);
   } catch (e) {
     status.textContent = `error: ${e.message}`;
     btn.disabled = false;
@@ -523,6 +590,8 @@ async function generate() {
     if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
     const { job_id } = await res.json();
     activeGenJob = job_id;
+    // a previous stop left this button disabled — re-arm it for the new job
+    $("#btn-cancel-gen").disabled = false;
     $("#btn-cancel-gen").hidden = false;
 
     clearInterval(pollTimer);
@@ -539,6 +608,7 @@ async function generate() {
         clearInterval(pollTimer);
         activeGenJob = null;
         $("#btn-cancel-gen").hidden = true;
+        $("#btn-cancel-gen").disabled = false;
         clearExtend();
         status.textContent = `done in ${j.elapsed_s}s → ${j.file_name || j.wav_url}${j.seed != null ? ` · seed ${j.seed} (save it to revisit this clip)` : ""}`;
         audio.src = j.wav_url;
@@ -550,6 +620,7 @@ async function generate() {
         clearInterval(pollTimer);
         activeGenJob = null;
         $("#btn-cancel-gen").hidden = true;
+        $("#btn-cancel-gen").disabled = false;
         clearExtend();
         status.textContent = "stopped — nothing was written to disk";
         btn.disabled = false;
@@ -658,7 +729,7 @@ function renderHistory(items) {
   if (!items.length) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
-    td.colSpan = 4; td.className = "muted";
+    td.colSpan = 5; td.className = "muted";
     td.textContent = "No generations found — the list reads from your output folder.";
     tr.appendChild(td); body.appendChild(tr);
     return;
@@ -724,7 +795,25 @@ function renderHistory(items) {
     tdDur.className = "col-dur";
     tdDur.textContent = `${h.duration_s ?? "?"}s`;
 
-    tr.append(tdPlay, tdPrompt, tdAdapter, tdDur);
+    const tdDel = document.createElement("td");
+    const del = document.createElement("button");
+    del.className = "icon-btn danger";
+    del.textContent = "✕";
+    del.title = "Delete this clip and its metadata from disk";
+    del.addEventListener("click", async () => {
+      if (!confirm(`Delete “${(h.prompt || h.file_name || "this clip").slice(0, 70)}”?\nThe wav file and its metadata will be removed from disk.`)) return;
+      try {
+        const res = await fetch(`/api/generations/${encodeURIComponent(h.file_name)}`, { method: "DELETE" });
+        if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+        $("#gen-status").textContent = `deleted ${h.file_name}`;
+      } catch (e) {
+        $("#gen-status").textContent = `delete failed: ${e.message}`;
+      }
+      loadHistory();   // refresh from disk — deleted entries drop out
+    });
+    tdDel.appendChild(del);
+
+    tr.append(tdPlay, tdPrompt, tdAdapter, tdDur, tdDel);
     body.appendChild(tr);
   }
 }
@@ -739,6 +828,8 @@ async function loadStatus() {
     if (s.clips) parts.push(`${s.clips.clip_count} clips`);
     else parts.push("no clips prepared yet");
     parts.push(`${s.tokens_cached} tokens cached`);
+    const vEl = $("#app-version");
+    if (vEl && s.version) vEl.textContent = `v${s.version}`;
     const el = $("#dataset-status");
     el.textContent = parts.join(" · ");
     el.classList.toggle("warn", s.prepare_stale && s.clips !== null || (!s.clips && s.included > 0));
@@ -805,7 +896,7 @@ async function reattachJobs() {
     if (j.kind === "prepare") watchPrepareJob(j.job_id);
     else if (j.kind === "caption") watchCaptionJob(j.job_id);
     else if (j.kind === "train") watchTrainJob(j.job_id);
-    else if (j.kind === "scan") watchScanJob(j.job_id);
+    else if (j.kind === "scan") watchScanJob(j.job_id, j.folder);
   }
   return jobs.length > 0;
 }
@@ -833,9 +924,11 @@ function renderAdapters(adapters) {
   for (const a of adapters) {
     const meta = a.metadata || {};
     const tr = document.createElement("tr");
+    const partial = meta.stopped_early && meta.steps_completed != null
+      ? ` (${meta.steps_completed}/${meta.steps})` : "";
     const cells = [
       a.name + (a.has_weights ? "" : " (no weights!)"),
-      meta.steps ?? "–",
+      `${meta.steps ?? "–"}${partial}`,
       meta.dataset?.n_clips ?? "–",
       (meta.created_at || "").replace("T", " ").slice(0, 19),
     ];
@@ -879,11 +972,23 @@ $("#adapter-select").addEventListener("change", (e) => {
 });
 
 let trainTimer;
+let activeTrainJob = null;
+$("#btn-stop-train").addEventListener("click", async () => {
+  if (!activeTrainJob) return;
+  $("#btn-stop-train").disabled = true;
+  $("#train-status").textContent = "stopping after the current step — adapter will be saved with all progress so far…";
+  try { await fetch(`/api/jobs/${activeTrainJob}/cancel`, { method: "POST" }); }
+  catch { /* job may have just finished */ }
+});
 function watchTrainJob(jobId) {
   const btn = $("#btn-train");
+  const stopBtn = $("#btn-stop-train");
   const status = $("#train-status");
   const logEl = $("#train-log");
   btn.disabled = true;
+  activeTrainJob = jobId;
+  stopBtn.hidden = false;
+  stopBtn.disabled = false;
   logEl.hidden = false;
   clearInterval(trainTimer);
   trainTimer = setInterval(async () => {
@@ -901,13 +1006,26 @@ function watchTrainJob(jobId) {
       status.textContent = `training… ${last ?? ""}`;
     } else if (j.status === "done") {
       clearInterval(trainTimer);
+      activeTrainJob = null;
+      stopBtn.hidden = true;
       const m = j.metadata || {};
+      const partial = m.stopped_early
+        ? ` — stopped early at ${m.steps_completed}/${m.steps} steps` : "";
       status.textContent =
-        `✓ done — “${j.adapter_name || "adapter"}” saved (${m.train_loss_first10 ?? "?"} → ${m.train_loss_last10 ?? "?"} loss)`;
+        `✓ done — “${j.adapter_name || "adapter"}” saved (${m.train_loss_first10 ?? "?"} → ${m.train_loss_last10 ?? "?"} loss)${partial}`;
+      btn.disabled = false;
+      loadAdapters();
+    } else if (j.status === "cancelled") {
+      clearInterval(trainTimer);
+      activeTrainJob = null;
+      stopBtn.hidden = true;
+      status.textContent = "stopped before any step completed — nothing was saved";
       btn.disabled = false;
       loadAdapters();
     } else {
       clearInterval(trainTimer);
+      activeTrainJob = null;
+      stopBtn.hidden = true;
       status.textContent = `error: ${j.error}`;
       btn.disabled = false;
     }
@@ -916,8 +1034,16 @@ function watchTrainJob(jobId) {
 
 async function startTrain() {
   const status = $("#train-status");
-  const name = $("#train-name").value.trim();
-  if (!name) { status.textContent = "give the adapter a name first"; return; }
+  const nameEl = $("#train-name");
+  const name = nameEl.value.trim();
+  if (!name) {
+    // mirror the green "saved" flash, but red — and focus the field
+    nameEl.classList.add("error-flash");
+    setTimeout(() => nameEl.classList.remove("error-flash"), 1200);
+    nameEl.focus();
+    status.textContent = "give the adapter a name first";
+    return;
+  }
 
   $("#btn-train").disabled = true;
   $("#train-log").hidden = false;
@@ -967,7 +1093,7 @@ function showTab(name, pushHash = true) {
   document.title = `${name} · mscbox`;
   if (name === "train") { loadAdapters(); loadStatus(); initTrainBase(); }
   if (name === "generate") { loadAdapters(); loadHistory(); buildPromptChips(); }
-  if (name === "settings") loadSettings();
+  if (name === "settings") { loadSettings(); loadStatus(); }
 }
 
 function tabFromHash() {
