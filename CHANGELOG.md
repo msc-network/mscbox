@@ -19,7 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Release-notes template clarified: first-run download is one-time; later app updates refresh the environment automatically
 - Shipped example text no longer references a personal artist name (filename-parser docs use generic examples)
 
-## [0.1.3] - 2026-12-20
+## [0.1.3] - 2026-12-20 — yanked on PyPI
+
+> **Yanked** from PyPI (a bum release): the managed-env "refresh" never actually upgraded an older installed package, so installs could keep serving a stale UI indefinitely. Superseded by [0.1.4].
 
 ### Fixed
 - External links (changelog, terms, GitHub) now open in the system browser from inside the desktop app — previously `target="_blank"` did nothing in the Tauri webview; a native `open_external` command plus a Tauri capability for the served UI handles this, with graceful fallback in plain-browser mode
@@ -68,4 +70,6 @@ mscbox — local music generation and fine-tuning trained on your own recordings
 - CLI (`mscbox serve`, etc.), FastAPI service, web UI served locally; app version exposed via `/api/status` and shown in Settings
 
 [Unreleased]: https://github.com/msc-network/mscbox/compare/v0.1.0...HEAD
+[0.1.4]: https://github.com/msc-network/mscbox/releases/tag/v0.1.4
+[0.1.3]: https://github.com/msc-network/mscbox/releases/tag/v0.1.3
 [0.1.0]: https://github.com/msc-network/mscbox/releases/tag/v0.1.0
