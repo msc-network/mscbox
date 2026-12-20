@@ -32,7 +32,11 @@ jobs:
 
     runs-on: ${{ matrix.platform }}
     steps:
+      # fetch-depth 0: this repo uses SHA-256 object format, where checkout's
+      # default shallow "fetch by commit sha" fails on tag events. Full clone is cheap.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Install Linux system dependencies
         if: startsWith(matrix.platform, 'ubuntu')
