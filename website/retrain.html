@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Retraining Guide — mscbox</title>
-<meta name="description" content="Caption workflow, recommended fine-tuning settings, what healthy training loss looks like, and troubleshooting for mscbox style adapters.">
+<title>Retraining Guide &mdash; mscbox</title>
+<meta name="description" content="The captioning workflow and recommended training settings for better style adapters.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -36,11 +36,11 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
 <div class="wrap docs-layout">
 
 <aside class="toc">
-  <div class="toc-title">Guides</div>
   <a href="install.html">Installation</a>
   <a href="influence.html">Your Influence</a>
   <a href="retrain.html" style="color:var(--teal-bright);font-weight:600">Retraining Guide</a>
   <a href="docker.html">Docker</a>
+  <a href="api.html">API Reference</a>
   <a href="docs.html" style="margin-top:2px">&laquo; All guides</a>
   <div class="toc-title" style="margin-top:20px">Retraining Guide</div>
   <a href="#the-workflow">The workflow</a>
@@ -52,14 +52,19 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
 
 <main>
 <p class="docs-sub"><a href="docs.html">&larr; All guides</a></p>
-<div class="prose">
-<h2 id="retraining-guide-captions-settings-and-what-to-watch" class="docs-h2">Retraining Guide — captions, settings, and what to watch</h2>
+<h2 class="docs-h2" id="top">Retraining Guide</h2>
+<p class="docs-sub">The captioning workflow and recommended training settings for better style adapters.</p>
+<div class="endpoint">
 <p>Everything you need for a productive fine-tune run on your own library.</p>
+</div>
 <h2 id="the-workflow">The workflow</h2>
+<div class="endpoint">
 <pre><code>caption your tracks  →  Prepare &amp; tokenize  →  train adapter  →  A/B against old adapters
    (Library tab)         (Train tab button)       (Train tab)        (Generate tab)
 </code></pre>
-<h3 id="caption-changes-need-a-re-prepare">⚠️ Caption changes need a re-prepare</h3>
+</div>
+<div class="endpoint">
+<h3>⚠️ Caption changes need a re-prepare</h3>
 <p>Training does <strong>not</strong> read captions live from the library manifest. At prepare time, each
 training segment gets a <em>snapshot</em> of its caption (<code>caption_source</code> in <code>data/clips/clips.json</code>).
 If you edit captions after preparing, the edits won't reach training until you run
@@ -67,7 +72,9 @@ If you edit captions after preparing, the edits won't reach training until you r
 <p>Good news: that's cheap. The audio token cache is keyed per clip content, so re-preparing
 mainly re-slices and refreshes the index — a few minutes for ~100 tracks, not a full re-encode.</p>
 <p><strong>Rule of thumb: tag → prepare → train. Any time captions change in between, prepare again.</strong></p>
-<h3 id="what-prepare-actually-does">What "prepare" actually does</h3>
+</div>
+<div class="endpoint">
+<h3>What "prepare" actually does</h3>
 <ol>
 <li>Normalises every included track (EBU R128, −16 LUFS) and resamples to 32 kHz</li>
 <li>Slices into ~30 s training segments (<code>data/clips/</code>)</li>
@@ -75,8 +82,10 @@ mainly re-slices and refreshes the index — a few minutes for ~100 tracks, not 
 </ol>
 <p>All MusicGen sizes (small/medium) share the same 32 kHz tokenizer, so a token cache built on
 one base model works for the other without re-preparing.</p>
+</div>
 <h2 id="recommended-settings-for-a-serious-run">Recommended settings for a serious run</h2>
-<p>Assuming ~90+ tracks / several hundred segments and one RTX 4090:</p>
+<p class="docs-sub">Assuming ~90+ tracks / several hundred segments and one RTX 4090:</p>
+<div class="endpoint">
 <table>
 <thead>
 <tr>
@@ -113,7 +122,9 @@ one base model works for the other without re-preparing.</p>
 </tr>
 </tbody>
 </table>
-<h3 id="base-model-small-vs-medium">Base model: small vs medium</h3>
+</div>
+<div class="endpoint">
+<h3>Base model: small vs medium</h3>
 <ul>
 <li><strong>small</strong> — fast to train and generate; ~30 s context; long clips can start losing focus
   after ~15–20 s.</li>
@@ -122,12 +133,16 @@ one base model works for the other without re-preparing.</p>
 </ul>
 <p>Adapters remember which base model they trained on and always load on it. The Train tab's
 base-model dropdown defaults to your Settings-page preference.</p>
-<h3 id="time-expectations">Time expectations</h3>
+</div>
+<div class="endpoint">
+<h3>Time expectations</h3>
 <p>Rough scale on a 4090: 500 steps is tens of minutes; <strong>2000 steps ≈ 1–2 hours</strong>. Long runs
 are fine to leave going — the UI reattaches to running jobs after a refresh, and Stop cancels
 cleanly (nothing half-written lands in your output folder).</p>
+</div>
 <h2 id="watching-the-run">Watching the run</h2>
-<p>The live log prints step + loss every few steps. What's healthy:</p>
+<p class="docs-sub">The live log prints step + loss every few steps. What's healthy:</p>
+<div class="endpoint">
 <ul>
 <li><strong>Healthy:</strong> loss drifts below ~2.9 and trends downward over hundreds of steps.</li>
 <li><strong>Too fast (&lt; ~2.5, sinking early):</strong> memorising — consider fewer steps or lower rank next time.</li>
@@ -138,7 +153,9 @@ cleanly (nothing half-written lands in your output folder).</p>
 <p>Every finished adapter records its settings and loss curve (<code>adapters/&lt;name&gt;/metadata.json</code>):
 base model, rank/alpha, lr, steps, batch, clip count, first/last-10 losses — useful for
 comparison tables later (and for the eventual docs webpage).</p>
+</div>
 <h2 id="evaluating-a-new-adapter">Evaluating a new adapter</h2>
+<div class="endpoint">
 <ol>
 <li>In Generate, pick the same prompt with <strong>Base model</strong> and with the new adapter, low CFG —
    the difference is the adapter's contribution (<a href="influence.html">see Your Influence</a>).</li>
@@ -147,7 +164,9 @@ comparison tables later (and for the eventual docs webpage).</p>
 <li>Judge long-form behaviour around the 10–20 s mark — that's where small-model drift shows;
    if it's still bad at 30 s+, medium is worth a run.</li>
 </ol>
+</div>
 <h2 id="troubleshooting-quick-list">Troubleshooting quick list</h2>
+<div class="endpoint">
 <table>
 <thead>
 <tr>
@@ -185,19 +204,21 @@ comparison tables later (and for the eventual docs webpage).</p>
 </tbody>
 </table>
 </div>
+
 <div class="endpoint" style="margin-top:56px;display:flex;justify-content:space-between;gap:16px">
 <a href="influence.html">&larr; Your Influence</a>
 <a href="docker.html" style="text-align:right">Docker &rarr;</a>
 </div>
+
 </main>
 </div>
 
 <footer>
   <div class="wrap foot-inner">
-    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox — MIT &copy; Cromon Ltd</span>
+    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox &mdash; MIT &copy; Cromon Ltd</span>
     <span>
-      <a href="https://github.com/msc-network/mscbox">GitHub</a> ·
-      <a href="terms.html">Terms</a> ·
+      <a href="https://github.com/msc-network/mscbox">GitHub</a> &middot;
+      <a href="terms.html">Terms</a> &middot;
       <a href="./">Home</a>
     </span>
   </div>

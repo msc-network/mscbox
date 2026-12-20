@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Running mscbox in Docker — mscbox</title>
-<meta name="description" content="Run the mscbox music generation service headless in Docker with GPU support and persistent data volumes.">
+<title>Docker &mdash; mscbox</title>
+<meta name="description" content="Run mscbox as a local web server in Docker, with GPU support where you have one.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -36,13 +36,13 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
 <div class="wrap docs-layout">
 
 <aside class="toc">
-  <div class="toc-title">Guides</div>
   <a href="install.html">Installation</a>
   <a href="influence.html">Your Influence</a>
   <a href="retrain.html">Retraining Guide</a>
   <a href="docker.html" style="color:var(--teal-bright);font-weight:600">Docker</a>
+  <a href="api.html">API Reference</a>
   <a href="docs.html" style="margin-top:2px">&laquo; All guides</a>
-  <div class="toc-title" style="margin-top:20px">Running mscbox in Docker</div>
+  <div class="toc-title" style="margin-top:20px">Docker</div>
   <a href="#build">Build</a>
   <a href="#run">Run</a>
   <a href="#gpu-recommended">GPU (recommended)</a>
@@ -51,17 +51,22 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
 
 <main>
 <p class="docs-sub"><a href="docs.html">&larr; All guides</a></p>
-<div class="prose">
-<h2 id="running-mscbox-in-docker" class="docs-h2">Running mscbox in Docker</h2>
+<h2 class="docs-h2" id="top">Docker</h2>
+<p class="docs-sub">Run mscbox as a local web server in Docker, with GPU support where you have one.</p>
+<div class="endpoint">
 <p>The container runs the same service as the desktop app, headless — point any
 browser at it. Useful for servers/NAS boxes or if you'd rather not install
 Python on the host.</p>
+</div>
 <h2 id="build">Build</h2>
+<div class="endpoint">
 <pre><code class="language-bash">docker build -t mscbox .
 </code></pre>
 <p>(Installs <code>mscbox[app,ml]</code> from PyPI including CUDA-enabled torch — expect a
 several-GB image. That's what makes GPU training/generation possible.)</p>
+</div>
 <h2 id="run">Run</h2>
+<div class="endpoint">
 <pre><code class="language-bash">docker run --rm -it -p 127.0.0.1:8765:8765 \
   -v mscbox-data:/data \
   -v &quot;/path/to/your/music:/music:ro&quot; \
@@ -81,8 +86,10 @@ browse your library, run training jobs and delete files. The example above publi
 <li>Mount any number of music folders read-only; enter their in-container paths
   in the UI.</li>
 </ul>
+</div>
 <h2 id="gpu-recommended">GPU (recommended)</h2>
-<p>Install the <a href="https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html">nvidia-container-toolkit</a>, then add:</p>
+<p class="docs-sub">Install the <a href="https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html">nvidia-container-toolkit</a>, then add:</p>
+<div class="endpoint">
 <pre><code class="language-bash">docker run --rm -it --gpus all -p 127.0.0.1:8765:8765 \
   -v mscbox-data:/data -v &quot;/path/to/music:/music:ro&quot; mscbox
 </code></pre>
@@ -90,7 +97,9 @@ browse your library, run training jobs and delete files. The example above publi
 are just considerably slower. Verify GPU visibility with:</p>
 <pre><code class="language-bash">docker run --rm --gpus all mscbox python -c &quot;import torch; print(torch.cuda.is_available())&quot;
 </code></pre>
+</div>
 <h2 id="notes">Notes</h2>
+<div class="endpoint">
 <ul>
 <li>The container serves on <code>0.0.0.0:8765</code>; only publish the port if you trust
   your network — there's no auth layer.</li>
@@ -98,19 +107,21 @@ are just considerably slower. Verify GPU visibility with:</p>
   cached for later runs.</li>
 </ul>
 </div>
+
 <div class="endpoint" style="margin-top:56px;display:flex;justify-content:space-between;gap:16px">
 <a href="retrain.html">&larr; Retraining Guide</a>
 <a href="api.html" style="text-align:right">API Reference &rarr;</a>
 </div>
+
 </main>
 </div>
 
 <footer>
   <div class="wrap foot-inner">
-    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox — MIT &copy; Cromon Ltd</span>
+    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox &mdash; MIT &copy; Cromon Ltd</span>
     <span>
-      <a href="https://github.com/msc-network/mscbox">GitHub</a> ·
-      <a href="terms.html">Terms</a> ·
+      <a href="https://github.com/msc-network/mscbox">GitHub</a> &middot;
+      <a href="terms.html">Terms</a> &middot;
       <a href="./">Home</a>
     </span>
   </div>

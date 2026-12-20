@@ -3,8 +3,8 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Your Influence — mscbox</title>
-<meta name="description" content="How much of an mscbox generation is your music and how much is the base model? The mechanics of LoRA style adapters, reading training loss, and the levers that add more of you to the output.">
+<title>Your Influence &mdash; mscbox</title>
+<meta name="description" content="How much of a generation is your music vs the base model &mdash; and which knobs move that balance.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -36,11 +36,11 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
 <div class="wrap docs-layout">
 
 <aside class="toc">
-  <div class="toc-title">Guides</div>
   <a href="install.html">Installation</a>
   <a href="influence.html" style="color:var(--teal-bright);font-weight:600">Your Influence</a>
   <a href="retrain.html">Retraining Guide</a>
   <a href="docker.html">Docker</a>
+  <a href="api.html">API Reference</a>
   <a href="docs.html" style="margin-top:2px">&laquo; All guides</a>
   <div class="toc-title" style="margin-top:20px">Your Influence</div>
   <a href="#short-version">Short version</a>
@@ -53,14 +53,17 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
 
 <main>
 <p class="docs-sub"><a href="docs.html">&larr; All guides</a></p>
-<div class="prose">
-<h2 id="your-influence-how-much-is-your-music-and-how-much-is-musicgen" class="docs-h2">Your Influence — how much is your music, and how much is MusicGen?</h2>
+<h2 class="docs-h2" id="top">Your Influence</h2>
+<p class="docs-sub">How much of a generation is your music vs the base model &mdash; and which knobs move that balance.</p>
+<div class="endpoint">
 <p><em>An honest answer before you touch more code.</em></p>
+</div>
 <h2 id="short-version">Short version</h2>
-<p>The vast majority of musical knowledge is still MusicGen's. Your adapter <strong>biases</strong> it;
+<p class="docs-sub">The vast majority of musical knowledge is still MusicGen's. Your adapter <strong>biases</strong> it;
 it doesn't replace it. Expect "music influenced by your style", not clones of your tracks —
 especially at first.</p>
 <h2 id="the-mechanics">The mechanics</h2>
+<div class="endpoint">
 <ul>
 <li><strong>The base model learned from a huge licensed corpus (~20k hours).</strong> It contains all the
   general DNA: rhythm, harmony, typical synth timbres, song-structure priors, sound-design
@@ -74,9 +77,11 @@ especially at first.</p>
   clips. Descriptive, consistent captions make that signal strong; missing or vague ones
   dilute it (and uncaptioned clips effectively train as unconditional data).</li>
 </ul>
+</div>
 <h2 id="reading-your-training-loss">Reading your training loss</h2>
-<p>If your loss stayed flat across a run — e.g. <code>2.97 → 3.02</code> over 500 steps in our first
+<p class="docs-sub">If your loss stayed flat across a run — e.g. <code>2.97 → 3.02</code> over 500 steps in our first
 test — the model wasn't really moving toward your data. Two possible reasons:</p>
+<div class="endpoint">
 <ol>
 <li>It already fit your material well (unlikely on a short run), or</li>
 <li><strong>Learning rate / steps were too conservative for meaningful change.</strong> With batch size 4,
@@ -85,7 +90,9 @@ test — the model wasn't really moving toward your data. Two possible reasons:<
    "not enough training", not "nothing to learn".</li>
 </ol>
 <p>See the <a href="retrain.html">retraining guide</a> for settings that actually move the needle.</p>
-<h2 id="if-you-want-more-of-you-in-the-output-these-are-the-levers">If you want more of <em>you</em> in the output, these are the levers</h2>
+</div>
+<h2 id="if-you-want-more-of-you-in-the-output-these-are-the-levers">If you want more of you in the output, these are the levers</h2>
+<div class="endpoint">
 <table>
 <thead>
 <tr>
@@ -117,32 +124,34 @@ test — the model wasn't really moving toward your data. Two possible reasons:<
 </tr>
 </tbody>
 </table>
+</div>
 <h2 id="quick-empirical-test-2-minutes">Quick empirical test (2 minutes)</h2>
-<p>Generate the same prompt twice — once with <strong>Base model</strong>, once with your adapter selected
+<p class="docs-sub">Generate the same prompt twice — once with <strong>Base model</strong>, once with your adapter selected
 — at low CFG (~1–2). The audible difference between the two renders is exactly your
 adapter's contribution. That gap will grow as you train with better captions and more steps,
 but it starts small by design: the adapter is a bias, not a replacement.</p>
 <h2 id="why-this-is-good-news">Why this is good news</h2>
-<p>Because the base model brings all the general musical competence, a modest adapter on top of
+<p class="docs-sub">Because the base model brings all the general musical competence, a modest adapter on top of
 it can still produce convincing music from day one — your style shows up as <em>flavour</em>, not as
 the entire meal. As your adapter grows (rank, steps, captions), that flavour becomes more
 distinctive, while the underlying musicianship stays strong. The failure mode to avoid is
 undertrained adapters with sloppy captions: those produce output indistinguishable from the
 base model, which can feel like "it ignored me". Train properly and compare — see above.</p>
-</div>
+
 <div class="endpoint" style="margin-top:56px;display:flex;justify-content:space-between;gap:16px">
 <a href="install.html">&larr; Installation</a>
 <a href="retrain.html" style="text-align:right">Retraining Guide &rarr;</a>
 </div>
+
 </main>
 </div>
 
 <footer>
   <div class="wrap foot-inner">
-    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox — MIT &copy; Cromon Ltd</span>
+    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox &mdash; MIT &copy; Cromon Ltd</span>
     <span>
-      <a href="https://github.com/msc-network/mscbox">GitHub</a> ·
-      <a href="terms.html">Terms</a> ·
+      <a href="https://github.com/msc-network/mscbox">GitHub</a> &middot;
+      <a href="terms.html">Terms</a> &middot;
       <a href="./">Home</a>
     </span>
   </div>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Installing mscbox — mscbox</title>
+<title>Installation &mdash; mscbox</title>
 <meta name="description" content="Install the mscbox desktop app on Windows, Linux or macOS, run it as a local web server, use Docker, or set up a development environment from source.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -36,13 +36,13 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
 <div class="wrap docs-layout">
 
 <aside class="toc">
-  <div class="toc-title">Guides</div>
   <a href="install.html" style="color:var(--teal-bright);font-weight:600">Installation</a>
   <a href="influence.html">Your Influence</a>
   <a href="retrain.html">Retraining Guide</a>
   <a href="docker.html">Docker</a>
+  <a href="api.html">API Reference</a>
   <a href="docs.html" style="margin-top:2px">&laquo; All guides</a>
-  <div class="toc-title" style="margin-top:20px">Installing mscbox</div>
+  <div class="toc-title" style="margin-top:20px">Installation</div>
   <a href="#desktop-app-recommended">Desktop app (recommended)</a>
   <a href="#web-server-mode">Web server mode</a>
   <a href="#contributing-development-setup">Contributing / development setup</a>
@@ -51,8 +51,9 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
 
 <main>
 <p class="docs-sub"><a href="docs.html">&larr; All guides</a></p>
-<div class="prose">
-<h2 id="installing-setting-up-mscbox" class="docs-h2">Installing &amp; Setting Up mscbox</h2>
+<h2 class="docs-h2" id="top">Installation</h2>
+<p class="docs-sub">Install the mscbox desktop app on Windows, Linux or macOS, run it as a local web server, use Docker, or set up a development environment from source.</p>
+<div class="endpoint">
 <p>This guide covers every way to get mscbox running, from "double-click an installer"
 to hacking on the source. Pick the path that matches you:</p>
 <table>
@@ -73,18 +74,19 @@ to hacking on the source. Pick the path that matches you:</p>
 </tr>
 <tr>
 <td>a <strong>contributor</strong> working from a git checkout</td>
-<td><a href="#contributing--development-setup">Contributing / development setup</a></td>
+<td><a href="#contributing-development-setup">Contributing / development setup</a></td>
 </tr>
 </tbody>
 </table>
-<hr />
+</div>
 <h2 id="desktop-app-recommended">Desktop app (recommended)</h2>
-<p>The desktop app is a small native shell (~5 MB) with your taskbar icon and window.
+<p class="docs-sub">The desktop app is a small native shell (~5 MB) with your taskbar icon and window.
 It does <strong>not</strong> bundle Python, PyTorch or the model weights — the installer ships only a
 tiny helper, <a href="https://docs.astral.sh/uv/">uv</a> (a fast Python package manager), which on
 first run downloads Python and sets up a private environment for you. You need <strong>no other
 prerequisites</strong>; afterwards everything runs fully offline.</p>
-<h3 id="first-run">First run</h3>
+<div class="endpoint">
+<h3>First run</h3>
 <ol>
 <li>Run the installer / executable for your platform (Windows <code>.exe</code>, Linux <code>.deb</code>).</li>
 <li>You'll see a branded splash page with live progress:</li>
@@ -124,12 +126,16 @@ prerequisites</strong>; afterwards everything runs fully offline.</p>
 <p>Inside it: <code>env\</code> (the managed Python environment), <code>data\</code> (manifest, clips,
    generations), <code>adapters\</code>, and <code>logs\server.log</code> (backend output — check this
    first when something goes wrong).</p>
-<h3 id="gpu-handling-automatic">GPU handling (automatic)</h3>
+</div>
+<div class="endpoint">
+<h3>GPU handling (automatic)</h3>
 <p>PyPI only serves <em>CPU-only</em> torch wheels on Windows. The desktop shell detects an
 NVIDIA GPU (<code>nvidia-smi</code>) at install time and adds PyTorch's CUDA wheel index, so GPU
 machines get <code>torch +cu128</code> automatically — no configuration needed. CPU-only machines
 simply take the smaller download.</p>
-<h3 id="cpu-only-or-custom-installs">CPU-only or custom installs</h3>
+</div>
+<div class="endpoint">
+<h3>CPU-only or custom installs</h3>
 <p>If you want a slimmer install without CUDA torch (or a specific pip spec), set the
 <code>MSCBOX_PIP</code> environment variable <strong>before</strong> first run, e.g.:</p>
 <pre><code>set MSCBOX_PIP=mscbox[app]                          rem slim install (CPU torch)
@@ -140,7 +146,9 @@ builds or choose your own index (an <code>--index-url</code>/<code>--extra-index
 disables the automatic CUDA index). The managed environment re-resolves
 idempotently, so you can also change the spec later and just relaunch — but do it
 while no other mscbox instance is running.</p>
-<h3 id="environment-variables-all-optional">Environment variables (all optional)</h3>
+</div>
+<div class="endpoint">
+<h3>Environment variables (all optional)</h3>
 <table>
 <thead>
 <tr>
@@ -177,7 +185,9 @@ while no other mscbox instance is running.</p>
 </tr>
 </tbody>
 </table>
-<h3 id="troubleshooting">Troubleshooting</h3>
+</div>
+<div class="endpoint">
+<h3>Troubleshooting</h3>
 <ul>
 <li><strong>Splash page never advances</strong> — open <code>&lt;MSCBOX_HOME&gt;\logs\server.log</code>; it contains
   everything the backend printed, including install errors.</li>
@@ -191,19 +201,21 @@ while no other mscbox instance is running.</p>
   when present, otherwise falls back to the binary bundled in the <code>imageio-ffmpeg</code>
   package (pulled in by <code>mscbox[ml]</code>).</li>
 </ul>
-<hr />
+</div>
 <h2 id="web-server-mode">Web server mode</h2>
-<p>The desktop shell is just a wrapper — the whole app is also a local web service:</p>
+<p class="docs-sub">The desktop shell is just a wrapper — the whole app is also a local web service:</p>
+<div class="endpoint">
 <pre><code class="language-bash">pip install &quot;mscbox[app,ml]&quot;        # or your venv of choice
 mscbox serve                       # opens http://127.0.0.1:8765
 </code></pre>
 <p>Use this on a home server, in a container, or over SSH with port forwarding. The
 same <code>MSCBOX_HOME</code> variable relocates data there too.</p>
-<hr />
+</div>
 <h2 id="contributing-development-setup">Contributing / development setup</h2>
-<p>Contributors work from the git checkout; nothing is installed system-wide and the
+<p class="docs-sub">Contributors work from the git checkout; nothing is installed system-wide and the
 checkout doubles as the data home (no <code>%APPDATA%</code> copy — your repo <em>is</em> the app).</p>
-<h3 id="1-python-environment">1. Python environment</h3>
+<div class="endpoint">
+<h3>1. Python environment</h3>
 <pre><code class="language-bash">git clone https://github.com/msc-network/mscbox &amp;&amp; cd mscbox
 
 # Windows (PowerShell):
@@ -217,12 +229,14 @@ source .venv/bin/activate
 <p>The scripts create <code>.venv</code>, install the right CUDA build of torch, and pin a known-good
 dependency set (<code>requirements.txt</code>). Manual steps and known traps (PyPI CPU-only torch
 on Windows, xformers pinning, torchaudio backend) are documented in the
-<a href="https://github.com/msc-network/mscbox#installation">README</a>.</p>
+<a href="../README.md#installation">README</a>.</p>
 <p>Verify:</p>
 <pre><code class="language-bash">python -c &quot;import torch; print(torch.cuda.is_available())&quot;   # GPU check (optional)
 mscbox stats                                                  # package works
 </code></pre>
-<h3 id="2-run-the-app">2. Run the app</h3>
+</div>
+<div class="endpoint">
+<h3>2. Run the app</h3>
 <p><strong>Fastest:</strong> just serve and use the browser —</p>
 <pre><code class="language-bash">mscbox serve          # http://127.0.0.1:8765
 </code></pre>
@@ -235,13 +249,17 @@ it with <code>MSCBOX_BACKEND</code> pointed at the repo's <code>.venv</code>, so
 <pre><code class="language-bash">MSCBOX_BACKEND=&quot;$PWD/.venv/bin/python -m mscbox&quot; \
   ./desktop/src-tauri/target/debug/mscbox-desktop
 </code></pre>
-<h3 id="3-frontend-development">3. Frontend development</h3>
+</div>
+<div class="endpoint">
+<h3>3. Frontend development</h3>
 <p>The web UI is plain static files in <code>desktop/web/</code> (no bundler). The Tauri window
 loads them from disk; rebuild the shell (<code>cargo build</code>) after changing
 <code>src-tauri/</code>, but pure HTML/CSS/JS edits appear on reload. The splash/status page is
 <code>desktop/web/index.html</code>; it also works standalone in a plain browser (it polls the
 same <code>/api/status</code>).</p>
-<h3 id="4-packaging-installers">4. Packaging installers</h3>
+</div>
+<div class="endpoint">
+<h3>4. Packaging installers</h3>
 <pre><code class="language-bash">cd desktop
 npm install                       # once — pulls @tauri-apps/cli
 npx tauri build                   # NSIS .exe / .deb per platform
@@ -250,7 +268,9 @@ npx tauri build                   # NSIS .exe / .deb per platform
 <code>src-tauri/uv.exe</code> is declared under <code>bundle.resources</code> in <code>tauri.conf.json</code>, so NSIS / <code>.deb</code>
 packages place it next to the app binary (the shell looks for it there, beside it in a
 <code>resources/</code> folder, or on PATH). Code signing remains a release-stage concern.</p>
-<h3 id="project-conventions">Project conventions</h3>
+</div>
+<div class="endpoint">
+<h3>Project conventions</h3>
 <ul>
 <li>Python package: <code>mscbox/</code> — dataset pipeline is stdlib-only; ML extras live behind
   <code>[app]</code> / <code>[ml]</code> extras in <code>pyproject.toml</code>.</li>
@@ -258,26 +278,29 @@ packages place it next to the app binary (the shell looks for it there, beside i
   <code>$MSCBOX_HOME</code> → source checkout (when running from a git tree) → platform dir.</li>
 <li>Commit style: small focused commits; release docs live under <code>docs/</code>.</li>
 </ul>
-<hr />
+</div>
 <h2 id="related-guides">Related guides</h2>
+<div class="endpoint">
 <ul>
 <li><a href="influence.html">Your Influence</a> — how much of a generation is your music vs the base model</li>
 <li><a href="retrain.html">Retraining Guide</a> — caption workflow, recommended training settings</li>
 </ul>
 </div>
+
 <div class="endpoint" style="margin-top:56px;display:flex;justify-content:space-between;gap:16px">
 <span></span>
 <a href="influence.html" style="text-align:right">Your Influence &rarr;</a>
 </div>
+
 </main>
 </div>
 
 <footer>
   <div class="wrap foot-inner">
-    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox — MIT &copy; Cromon Ltd</span>
+    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox &mdash; MIT &copy; Cromon Ltd</span>
     <span>
-      <a href="https://github.com/msc-network/mscbox">GitHub</a> ·
-      <a href="terms.html">Terms</a> ·
+      <a href="https://github.com/msc-network/mscbox">GitHub</a> &middot;
+      <a href="terms.html">Terms</a> &middot;
       <a href="./">Home</a>
     </span>
   </div>
