@@ -1,0 +1,8 @@
+# App-level ACL permission for the open_external command.
+# Tauri 2 gates every command behind explicit capability permissions when the
+# caller comes from a remote origin (our UI is served from http://127.0.0.1),
+# so without this entry link clicks fail with "Command open_external not allowed by ACL".
+[[permission]]
+identifier = "allow-open-external"
+description = "Open http(s) links in the system default browser from the served UI"
+commands.allow = ["open_external"]

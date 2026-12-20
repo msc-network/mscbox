@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- External links open in the system browser again inside the desktop app: Tauri 2 gates commands from remote origins behind explicit ACL permissions, and `open_external` had none — added an app-level permission (`allow-open-external`) wired into the default capability
+
 ## [0.1.4] - 2026-12-20
 
 ### Fixed
