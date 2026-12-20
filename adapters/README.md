@@ -1,12 +1,9 @@
 # Adapters
 
-Saved LoRA style fine-tunes (`mscbox train --name <your-style>` writes folders here).
+Saved LoRA style fine-tunes live here — `mscbox train --name <your-style>` (or the Train
+tab in the app) writes an `adapters/<name>/` folder per run. Each adapter is portable:
+`lora.pt` (weights) + `metadata.json` (base model, hyperparameters, dataset counts, loss).
+No audio ever enters version control this way — adapters are trained **on your machine,
+from your library**, and none ship with the repo.
 
-The two included adapters — `antikue-v1` and `antikue-v2` — are **examples trained on
-Cromon's own recordings** (~6 hours, 92 tracks from a personal catalog; v2 uses rank 16 /
-2000 steps). They ship as a working reference so you can load one in Generate and hear
-how an adapter changes the output. No audio is included — only weights and training
-metadata.
-
-Train your own on your library for results that sound like *you*; see
-[docs/retraining-guide.md](../docs/retraining-guide.md).
+See [docs/retraining-guide.md](../docs/retraining-guide.md).

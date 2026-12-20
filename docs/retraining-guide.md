@@ -40,7 +40,7 @@ Assuming ~90+ tracks / several hundred segments and one RTX 4090:
 | Rank | **16** | Doubles style capacity vs 8; still small. Go 32 only if 16 proves too limited (overfits faster) |
 | LR | **0.0002–0.0003** | No big change needed for longer runs |
 | Batch | **4** on musicgen-small | Safe VRAM-wise; use **2** if you switch the base model to medium |
-| Name | new version, e.g. `antikue-v2` | Keeps old adapters selectable so you can A/B in Generate |
+| Name | new version, e.g. `my-style-v2` | Keeps old adapters selectable so you can A/B in Generate |
 
 ### Base model: small vs medium
 

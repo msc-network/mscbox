@@ -10,7 +10,9 @@ __pycache__/
 *.pyc
 *.egg-info/
 models/
-adapters/*/checkpoints/
+# trained adapters are user data — only this README is repo content
+adapters/*
+!adapters/README.md
 data/*
 !data/*.example.json
 
