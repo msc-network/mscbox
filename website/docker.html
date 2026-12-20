@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Running mscbox in Docker — mscbox</title>
+<meta name="description" content="Run the mscbox music generation service headless in Docker with GPU support and persistent data volumes.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script>
+if (/(\.)mscbox\.net$/.test(location.hostname)) {
+  location.replace('https://mscbox.com' + location.pathname + location.search + location.hash);
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <div class="wrap nav-inner">
+    <a class="brand" href="./">
+      <img src="assets/mscbox-icon-square.svg" alt="mscbox icon" style="height:30px">
+      <img src="assets/mscbox-dark.svg" alt="mscbox" style="height:22px">
+    </a>
+    <div class="nav-links">
+      <a href="./#features">Features</a>
+      <a href="docs.html">Docs</a>
+      <a href="api.html">API</a>
+      <a href="https://github.com/msc-network/mscbox">GitHub</a>
+      <a class="btn btn-primary btn-sm" href="https://github.com/msc-network/mscbox/releases/latest">Download</a>
+    </div>
+  </div>
+</nav>
+
+<div class="wrap docs-layout">
+
+<aside class="toc">
+  <div class="toc-title">Running mscbox in Docker</div>
+  <a href="#build">Build</a>
+  <a href="#run">Run</a>
+  <a href="#gpu-recommended">GPU (recommended)</a>
+  <a href="#notes">Notes</a>
+</aside>
+
+<main>
+<h1 id="running-mscbox-in-docker">Running mscbox in Docker</h1>
+<p>The container runs the same service as the desktop app, headless — point any
+browser at it. Useful for servers/NAS boxes or if you'd rather not install
+Python on the host.</p>
+<h2 id="build">Build</h2>
+<pre><code class="language-bash">docker build -t mscbox .
+</code></pre>
+<p>(Installs <code>mscbox[app,ml]</code> from PyPI including CUDA-enabled torch — expect a
+several-GB image. That's what makes GPU training/generation possible.)</p>
+<h2 id="run">Run</h2>
+<pre><code class="language-bash">docker run --rm -it -p 127.0.0.1:8765:8765 \
+  -v mscbox-data:/data \
+  -v &quot;/path/to/your/music:/music:ro&quot; \
+  mscbox
+</code></pre>
+<p>Then open http://localhost:8765 and use <strong>Load folder</strong> → <code>/music</code> (the path
+<em>inside the container</em>) to scan your library.</p>
+<blockquote>
+<p><strong>Note on network exposure:</strong> the API has no authentication — anyone who can reach the port can
+browse your library, run training jobs and delete files. The example above publishes to
+<code>127.0.0.1</code> only (this machine). If you need access from other devices, either use
+<code>-p 8765:8765</code> on a trusted network, or put it behind a reverse proxy / SSH tunnel with auth.</p>
+</blockquote>
+<ul>
+<li><code>-v mscbox-data:/data</code> keeps your library manifest, prepared clips, adapters
+  and generated audio between runs (drop it for a throwaway session).</li>
+<li>Mount any number of music folders read-only; enter their in-container paths
+  in the UI.</li>
+</ul>
+<h2 id="gpu-recommended">GPU (recommended)</h2>
+<p>Install the <a href="https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html">nvidia-container-toolkit</a>, then add:</p>
+<pre><code class="language-bash">docker run --rm -it --gpus all -p 127.0.0.1:8765:8765 \
+  -v mscbox-data:/data -v &quot;/path/to/music:/music:ro&quot; mscbox
+</code></pre>
+<p>Without <code>--gpus all</code> everything still works on CPU — training and generation
+are just considerably slower. Verify GPU visibility with:</p>
+<pre><code class="language-bash">docker run --rm --gpus all mscbox python -c &quot;import torch; print(torch.cuda.is_available())&quot;
+</code></pre>
+<h2 id="notes">Notes</h2>
+<ul>
+<li>The container serves on <code>0.0.0.0:8765</code>; only publish the port if you trust
+  your network — there's no auth layer.</li>
+<li>First generation downloads the MusicGen base model into <code>/data</code> (a few GB),
+  cached for later runs.</li>
+</ul>
+</main>
+</div>
+
+<footer>
+  <div class="wrap foot-inner">
+    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox — MIT &copy; Cromon Ltd</span>
+    <span>
+      <a href="https://github.com/msc-network/mscbox">GitHub</a> ·
+      <a href="terms.html">Terms</a> ·
+      <a href="./">Home</a>
+    </span>
+  </div>
+</footer>
+
+</body>
+</html>

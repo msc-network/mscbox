@@ -117,7 +117,7 @@ checkout doubles as the data home (no `%APPDATA%` copy — your repo *is* the ap
 ### 1. Python environment
 
 ```bash
-git clone https://github.com/<you>/mscbox && cd mscbox
+git clone https://github.com/msc-network/mscbox && cd mscbox
 
 # Windows (PowerShell):
 powershell -ExecutionPolicy Bypass -File scripts\setup_windows.ps1

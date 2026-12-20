@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Retraining Guide — mscbox</title>
+<meta name="description" content="Caption workflow, recommended fine-tuning settings, what healthy training loss looks like, and troubleshooting for mscbox style adapters.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script>
+if (/(\.)mscbox\.net$/.test(location.hostname)) {
+  location.replace('https://mscbox.com' + location.pathname + location.search + location.hash);
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <div class="wrap nav-inner">
+    <a class="brand" href="./">
+      <img src="assets/mscbox-icon-square.svg" alt="mscbox icon" style="height:30px">
+      <img src="assets/mscbox-dark.svg" alt="mscbox" style="height:22px">
+    </a>
+    <div class="nav-links">
+      <a href="./#features">Features</a>
+      <a href="docs.html">Docs</a>
+      <a href="api.html">API</a>
+      <a href="https://github.com/msc-network/mscbox">GitHub</a>
+      <a class="btn btn-primary btn-sm" href="https://github.com/msc-network/mscbox/releases/latest">Download</a>
+    </div>
+  </div>
+</nav>
+
+<div class="wrap docs-layout">
+
+<aside class="toc">
+  <div class="toc-title">Retraining Guide</div>
+  <a href="#the-workflow">The workflow</a>
+  <a href="#recommended-settings-for-a-serious-run">Recommended settings for a serious run</a>
+  <a href="#watching-the-run">Watching the run</a>
+  <a href="#evaluating-a-new-adapter">Evaluating a new adapter</a>
+  <a href="#troubleshooting-quick-list">Troubleshooting quick list</a>
+</aside>
+
+<main>
+<h1 id="retraining-guide-captions-settings-and-what-to-watch">Retraining Guide — captions, settings, and what to watch</h1>
+<p>Everything you need for a productive fine-tune run on your own library.</p>
+<h2 id="the-workflow">The workflow</h2>
+<pre><code>caption your tracks  →  Prepare &amp; tokenize  →  train adapter  →  A/B against old adapters
+   (Library tab)         (Train tab button)       (Train tab)        (Generate tab)
+</code></pre>
+<h3 id="caption-changes-need-a-re-prepare">⚠️ Caption changes need a re-prepare</h3>
+<p>Training does <strong>not</strong> read captions live from the library manifest. At prepare time, each
+training segment gets a <em>snapshot</em> of its caption (<code>caption_source</code> in <code>data/clips/clips.json</code>).
+If you edit captions after preparing, the edits won't reach training until you run
+<strong>"Prepare &amp; tokenize library"</strong> again.</p>
+<p>Good news: that's cheap. The audio token cache is keyed per clip content, so re-preparing
+mainly re-slices and refreshes the index — a few minutes for ~100 tracks, not a full re-encode.</p>
+<p><strong>Rule of thumb: tag → prepare → train. Any time captions change in between, prepare again.</strong></p>
+<h3 id="what-prepare-actually-does">What "prepare" actually does</h3>
+<ol>
+<li>Normalises every included track (EBU R128, −16 LUFS) and resamples to 32 kHz</li>
+<li>Slices into ~30 s training segments (<code>data/clips/</code>)</li>
+<li>Caches EnCodec tokens per segment (<code>data/tokens/</code>) — skipped when already cached</li>
+</ol>
+<p>All MusicGen sizes (small/medium) share the same 32 kHz tokenizer, so a token cache built on
+one base model works for the other without re-preparing.</p>
+<h2 id="recommended-settings-for-a-serious-run">Recommended settings for a serious run</h2>
+<p>Assuming ~90+ tracks / several hundred segments and one RTX 4090:</p>
+<table>
+<thead>
+<tr>
+<th>Setting</th>
+<th>Value</th>
+<th>Why</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Steps</td>
+<td><strong>~2000</strong></td>
+<td>~11 full passes over the dataset. 500 steps ≈ under 3 passes — usually not enough to move loss meaningfully</td>
+</tr>
+<tr>
+<td>Rank</td>
+<td><strong>16</strong></td>
+<td>Doubles style capacity vs 8; still small. Go 32 only if 16 proves too limited (overfits faster)</td>
+</tr>
+<tr>
+<td>LR</td>
+<td><strong>0.0002–0.0003</strong></td>
+<td>No big change needed for longer runs</td>
+</tr>
+<tr>
+<td>Batch</td>
+<td><strong>4</strong> on musicgen-small</td>
+<td>Safe VRAM-wise; use <strong>2</strong> if you switch the base model to medium</td>
+</tr>
+<tr>
+<td>Name</td>
+<td>new version, e.g. <code>my-style-v2</code></td>
+<td>Keeps old adapters selectable so you can A/B in Generate</td>
+</tr>
+</tbody>
+</table>
+<h3 id="base-model-small-vs-medium">Base model: small vs medium</h3>
+<ul>
+<li><strong>small</strong> — fast to train and generate; ~30 s context; long clips can start losing focus
+  after ~15–20 s.</li>
+<li><strong>medium</strong> — noticeably better long-form coherence; slower everywhere, first use downloads
+  ~2.5 GB from Hugging Face.</li>
+</ul>
+<p>Adapters remember which base model they trained on and always load on it. The Train tab's
+base-model dropdown defaults to your Settings-page preference.</p>
+<h3 id="time-expectations">Time expectations</h3>
+<p>Rough scale on a 4090: 500 steps is tens of minutes; <strong>2000 steps ≈ 1–2 hours</strong>. Long runs
+are fine to leave going — the UI reattaches to running jobs after a refresh, and Stop cancels
+cleanly (nothing half-written lands in your output folder).</p>
+<h2 id="watching-the-run">Watching the run</h2>
+<p>The live log prints step + loss every few steps. What's healthy:</p>
+<ul>
+<li><strong>Healthy:</strong> loss drifts below ~2.9 and trends downward over hundreds of steps.</li>
+<li><strong>Too fast (&lt; ~2.5, sinking early):</strong> memorising — consider fewer steps or lower rank next time.</li>
+<li><strong>Flat again after a big run:</strong> the signal may be weak — check uncaptioned clips (they train
+  as unconditional data), inconsistent captions, or whether your material is too diverse for
+  one adapter to characterise.</li>
+</ul>
+<p>Every finished adapter records its settings and loss curve (<code>adapters/&lt;name&gt;/metadata.json</code>):
+base model, rank/alpha, lr, steps, batch, clip count, first/last-10 losses — useful for
+comparison tables later (and for the eventual docs webpage).</p>
+<h2 id="evaluating-a-new-adapter">Evaluating a new adapter</h2>
+<ol>
+<li>In Generate, pick the same prompt with <strong>Base model</strong> and with the new adapter, low CFG —
+   the difference is the adapter's contribution (<a href="influence.html">see Your Influence</a>).</li>
+<li>Compare v1 vs v2 on identical prompts/seeds (reuse button or seed field) to judge whether
+   better captions / more steps actually helped.</li>
+<li>Judge long-form behaviour around the 10–20 s mark — that's where small-model drift shows;
+   if it's still bad at 30 s+, medium is worth a run.</li>
+</ol>
+<h2 id="troubleshooting-quick-list">Troubleshooting quick list</h2>
+<table>
+<thead>
+<tr>
+<th>Symptom</th>
+<th>Likely cause</th>
+<th>Fix</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Loss flat on first run</td>
+<td>Too few steps / samples seen</td>
+<td>Longer run (see settings above)</td>
+</tr>
+<tr>
+<td>Caption edits "ignored"</td>
+<td>Prepared before editing</td>
+<td>Re-run Prepare &amp; tokenize, then train</td>
+</tr>
+<tr>
+<td>Output ignores prompt wording</td>
+<td>CFG too low with strong style bias</td>
+<td>Raise prompt adherence (CFG)</td>
+</tr>
+<tr>
+<td>Clips lose focus ~10–15 s in</td>
+<td>small-model context limits</td>
+<td>Train/use medium; or keep clips ≤ 30 s and chain with ⤳ Extend</td>
+</tr>
+<tr>
+<td>Extended clip sounds nothing like source</td>
+<td>Seed changed between runs</td>
+<td>Keep the seed when extending for prefix-stable results</td>
+</tr>
+</tbody>
+</table>
+</main>
+</div>
+
+<footer>
+  <div class="wrap foot-inner">
+    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox — MIT &copy; Cromon Ltd</span>
+    <span>
+      <a href="https://github.com/msc-network/mscbox">GitHub</a> ·
+      <a href="terms.html">Terms</a> ·
+      <a href="./">Home</a>
+    </span>
+  </div>
+</footer>
+
+</body>
+</html>

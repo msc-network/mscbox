@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Docs — mscbox</title>
+<meta name="description" content="Guides for mscbox: installation, training your style adapter, understanding how much of a generation is your music, Docker deployment, and the full HTTP API reference.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script>
+// mscbox.net is a backup alias — bounce visitors to the canonical .com domain
+if (/(\.)mscbox\.net$/.test(location.hostname)) {
+  location.replace('https://mscbox.com' + location.pathname + location.search + location.hash);
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <div class="wrap nav-inner">
+    <a class="brand" href="./">
+      <img src="assets/mscbox-icon-square.svg" alt="mscbox icon" style="height:30px">
+      <img src="assets/mscbox-dark.svg" alt="mscbox" style="height:22px">
+    </a>
+    <div class="nav-links">
+      <a href="./#features">Features</a>
+      <a href="docs.html">Docs</a>
+      <a href="api.html">API</a>
+      <a href="https://github.com/msc-network/mscbox">GitHub</a>
+      <a class="btn btn-primary btn-sm" href="https://github.com/msc-network/mscbox/releases/latest">Download</a>
+    </div>
+  </div>
+</nav>
+
+<section style="padding-top:64px">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Docs</span>
+      <h2>Guides &amp; reference</h2>
+      <p>Everything from "install it" to "get more of your music into the output". All of these also live in the <a href="https://github.com/msc-network/mscbox/tree/main/docs">repository's docs folder</a>.</p>
+    </div>
+    <div class="grid cols-3">
+      <a class="card" href="install.html" style="text-decoration:none;color:inherit">
+        <h3><span class="emoji">🚀</span> Installation</h3>
+        <p>Desktop app for Windows, Linux and macOS — no prerequisites. Web-server mode, Docker, custom/CPU-only installs, environment variables and troubleshooting.</p>
+      </a>
+      <a class="card" href="influence.html" style="text-decoration:none;color:inherit">
+        <h3><span class="emoji">🎛️</span> Your Influence</h3>
+        <p>How much of a generation is your music vs the base model? The mechanics of LoRA adapters, reading training loss, and the levers that add more of you to the output.</p>
+      </a>
+      <a class="card" href="retrain.html" style="text-decoration:none;color:inherit">
+        <h3><span class="emoji">🔁</span> Retraining Guide</h3>
+        <p>Caption workflow, recommended settings for a serious run (steps, rank, LR), what healthy loss looks like, evaluating adapters and a troubleshooting table.</p>
+      </a>
+      <a class="card" href="docker.html" style="text-decoration:none;color:inherit">
+        <h3><span class="emoji">🐳</span> Docker</h3>
+        <p>Run mscbox headless on a server or NAS with GPU passthrough and persistent volumes — same engine as the desktop app.</p>
+      </a>
+      <a class="card" href="api.html" style="text-decoration:none;color:inherit">
+        <h3><span class="emoji">🧩</span> API Reference</h3>
+        <p>Every feature of mscbox as an HTTP endpoint — library, captioning, training, generation. Script whatever you like.</p>
+      </a>
+      <a class="card" href="terms.html" style="text-decoration:none;color:inherit">
+        <h3><span class="emoji">📜</span> Terms &amp; Licence</h3>
+        <p>MIT licence, terms of use (v1.2), copyright posture and third-party notices.</p>
+      </a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot-inner">
+    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox — MIT © Cromon Ltd</span>
+    <span>
+      <a href="https://github.com/msc-network/mscbox">GitHub</a> ·
+      <a href="terms.html">Terms</a> ·
+      <a href="./">Home</a>
+    </span>
+  </div>
+</footer>
+
+</body>
+</html>
