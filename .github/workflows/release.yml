@@ -32,6 +32,28 @@ jobs:
               --notes "See [CHANGELOG.md](https://github.com/msc-network/mscbox/blob/main/CHANGELOG.md) for details. The Windows installer needs no prerequisites; on first start mscbox downloads its Python runtime and ML stack once, then works offline."
           fi
 
+  pypi:
+    # Publish the Python package to PyPI on every version tag. Requires a repo
+    # secret PYPI_API_TOKEN (PyPI account settings -> API tokens, project-scoped).
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        run: curl -LsSf https://astral.sh/uv/install.sh | sh
+
+      - name: Build sdist + wheel
+        run: |
+          source "$HOME/.local/bin/env" 2>/dev/null || export PATH="$HOME/.local/bin:$PATH"
+          uv build
+
+      - name: Publish to PyPI
+        env:
+          PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          source "$HOME/.local/bin/env" 2>/dev/null || export PATH="$HOME/.local/bin:$PATH"
+          uv publish --token "$PYPI_API_TOKEN" dist/*
+
   build:
     needs: create-release
     strategy:
