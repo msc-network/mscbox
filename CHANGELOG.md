@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-20
+
 ### Changed
 - Terms & License **v1.2** (third legal-review round): indemnity (§7) narrowed to claims from unlawful conduct, third-party-rights infringement and material breach of expressly accepted terms, with an express exclusion for claims attributable to the authors' own acts/negligence; §11 rewritten so acceptance is explicit first-run consent rather than continued use; §1 cross-references corrected (sections 7 and 9); "audio never leaves your machine" qualified for remote-access setups (`--host`, published Docker ports)
 - Immutable versioned terms snapshots: each release's text is preserved at `mscbox.com/terms/v<X.Y>.html` (first: `/terms/v1.2.html`); the app's first-run gate links the version-specific copy

@@ -1,6 +1,6 @@
 [package]
 name = "mscbox-desktop"
-version = "0.1.0"
+version = "0.1.1"
 description = "mscbox desktop shell — launches the local mscbox service and shows its UI"
 edition = "2021"
 authors = ["mscbox contributors"]
