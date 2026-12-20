@@ -198,6 +198,8 @@ adapters can then be selected on the Generate tab or via the CLI.
   troubleshooting.
 - **[Installation & Setup](docs/installation.md)** — desktop app first-run behaviour,
   environment variables, web-server mode, and the contributor development flow.
+- **[Docker](docs/docker.md)** — run mscbox as a containerised server, with GPU
+  passthrough for training and generation.
 
 ## Roadmap
 

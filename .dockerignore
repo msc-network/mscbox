@@ -1,0 +1,4 @@
+# the image installs mscbox from PyPI — nothing from the repo is copied in,
+# so keep the build context tiny regardless of what's on disk
+*
+!Dockerfile

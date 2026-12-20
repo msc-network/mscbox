@@ -7,8 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-Work in progress toward the official 0.1.0 release — items here will be folded
-into that entry when we cut it.
+### Added
+- Docker support: `Dockerfile` + docs/docker.md (GPU passthrough via `--gpus all`, state volume at `/data`)
+- GitHub Actions release pipeline: pushing a `v*` tag builds Windows/Linux/macOS installers and attaches them to the GitHub release automatically
+- `mscbox serve --host` flag (needed for containerised deployments; defaults to 127.0.0.1 as before)
 
 ## [0.1.0] - 2026-12-20
 

@@ -75,12 +75,12 @@ def cmd_serve(args: argparse.Namespace) -> int:
     from .service import create_app
 
     app = create_app(manifest_path=args.manifest)
-    url = f"http://127.0.0.1:{args.port}"
+    url = f"http://{args.host}:{args.port}"
     print(f"mscbox UI: {url}")
     if not args.no_browser:
         webbrowser.open(url)
     import uvicorn
-    uvicorn.run(app, host="127.0.0.1", port=args.port, log_level="warning")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="warning")
     return 0
 
 DEFAULT_MANIFEST = paths.manifest_path()
@@ -161,6 +161,8 @@ def main(argv: list[str] | None = None) -> int:
     p_train.set_defaults(func=cmd_train)
 
     p_serve = sub.add_parser("serve", help="Start the local web UI")
+    p_serve.add_argument("--host", default="127.0.0.1",
+                         help="bind address (use 0.0.0.0 inside containers)")
     p_serve.add_argument("--port", type=int, default=8765)
     p_serve.add_argument("--manifest", default=str(DEFAULT_MANIFEST))
     p_serve.add_argument("--no-browser", action="store_true")
