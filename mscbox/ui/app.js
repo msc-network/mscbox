@@ -72,6 +72,7 @@ function renderTracks() {
     if (!showRemoved && !t.included) continue;
 
     const tr = document.createElement("tr");
+    tr.dataset.relpath = t.relpath;
     if (!t.included) tr.classList.add("excluded");
 
     // actions cell: auto-caption + preview + remove/restore
@@ -351,19 +352,45 @@ $("#btn-scan").addEventListener("click", startScan);
 // ---------- auto-captioning -----------------------------------------------------
 
 async function autoCaptionTrack(t, rowEl) {
-  flashSaveStatus("✨ captioning…");
+  jobStatus(`✨ captioning “${t.title || t.relpath}”… (can take ~a minute on MOSS)`);
   try {
     const res = await fetch(`/api/tracks/${t.index}/auto-caption`, { method: "POST" });
-    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({}));
+      throw new Error(d.detail || res.statusText);
+    }
     const r = await res.json();
     t.caption = r.caption || null;
+    if (r.tags && r.tags.length)
+      t.tags = r.tags.map((x) => (Array.isArray(x) ? x[0] : x));
     // refresh just this row's caption input
     const inp = rowEl?.querySelector(".caption-cell input");
     if (inp) { inp.value = t.caption ?? ""; inp.classList.add("saved"); setTimeout(() => inp.classList.remove("saved"), 900); }
+    jobStatus("");
     flashSaveStatus(r.caption ? "caption suggested ✓ (edit as you like)" : "no confident suggestion — try tagging manually");
   } catch (e) {
-    flashSaveStatus(`auto-caption failed: ${e.message}`);
+    jobStatus("");
+    flashSaveStatus(`auto-caption: ${e.message}`);
   }
+}
+
+// Apply a caption that landed mid-job to its row without a full re-render,
+// so batch captioning visibly fills the library track by track.
+function applyCaptionProgress({ relpath, caption, tags }) {
+  const t = tracks.find((x) => x.relpath === relpath);
+  if (!t) return;
+  if (caption) t.caption = caption;
+  if (tags && tags.length) t.tags = tags;
+  const row = document.querySelector(`#track-body tr[data-relpath="${CSS.escape(relpath)}"]`);
+  if (!row) return;
+  const inp = row.querySelector(".caption-cell input");
+  if (inp && document.activeElement !== inp) {
+    inp.value = t.caption ?? "";
+    inp.classList.add("saved");
+    setTimeout(() => inp.classList.remove("saved"), 900);
+  }
+  const clr = row.querySelector(".danger-clear");
+  if (clr) clr.disabled = !(t.caption ?? "");
 }
 
 let capTimer;
@@ -378,17 +405,26 @@ function watchCaptionJob(jobId) {
     if (j.status === "done") {
       clearInterval(capTimer);
       const m = j.metadata || {};
+      jobStatus("");
       flashSaveStatus(`✨ captioned ${m.captioned}/${m.total} track(s)`);
       btn.disabled = false;
       await loadLibrary();
     } else if (j.status === "error") {
       clearInterval(capTimer);
+      jobStatus("");
       flashSaveStatus(`auto-caption error: ${j.error}`);
       btn.disabled = false;
     } else {
-      const last = (j.log || []).pop() ?? "";
-      const match = last.match(/^\[(\d+)\/(\d+)\]/);
-      if (match) flashSaveStatus(`✨ ${match[1]}/${match[2]} captioned…`);
+      const p = j.progress;
+      if (p) {
+        jobStatus(`✨ captioning ${p.done}/${p.total} — filling rows as each finishes…`);
+        if (p.last) applyCaptionProgress(p.last);
+      } else {
+        const last = (j.log || []).pop() ?? "";
+        const match = last.match(/^\[(\d+)\/(\d+)\]/);
+        if (match) jobStatus(`✨ captioning ${match[1]}/${match[2]} — filling rows as each finishes…`);
+        else jobStatus("✨ captioning — warming up (the first track includes a model load)…");
+      }
     }
   }, 1500);
 }
@@ -397,7 +433,7 @@ async function autoCaptionAll() {
   try {
     const res = await fetch("/api/auto-caption-all", { method: "POST" });
     if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
-    flashSaveStatus("✨ captioning untagged tracks…");
+    jobStatus("✨ captioning untagged tracks…");
     watchCaptionJob((await res.json()).job_id);
   } catch (e) {
     const attached = await reattachJobs();

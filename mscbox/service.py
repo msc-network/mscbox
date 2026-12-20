@@ -275,14 +275,23 @@ def create_app(manifest_path: str | Path | None = None,
                     409, f"{info['model_id'].split('/')[-1]} ({info['size']}) is not "
                          "downloaded yet \u2014 run \u2728 Auto-caption (it downloads the "
                          "model on first use), then retry")
+        # one caption at a time — the GPU (and the UI progress) can only
+        # follow a single captioner; queueing silently confused users
+        with jobs_lock:
+            if state.get("cap_busy"):
+                raise HTTPException(409, "Another caption is already running — "
+                                        "wait for it to finish")
+            state["cap_busy"] = True
         try:
             result = suggest_caption(track["path"], engine=engine)
         except Exception as e:
             raise HTTPException(500, f"Auto-caption failed: {e}")
+        finally:
+            with jobs_lock:
+                state["cap_busy"] = False
         if result["caption"]:
             track["caption"] = result["caption"]
-        # persist suggested phrases as keyword tags (strings only);
-        # MOSS returns no phrase list, so keep existing tags then
+        # persist suggested phrases as keyword tags (strings only)
         if result["tags"]:
             track["tags"] = [p for p, _ in result["tags"]]
         _save_manifest(manifest)
@@ -291,6 +300,14 @@ def create_app(manifest_path: str | Path | None = None,
     def _run_auto_caption_all(job_id: str):
         from .captioning import suggest_caption
         log: list[str] = []
+
+        def _lg(msg: str):
+            # mirror the log into the job state so the UI can show it live
+            # (previously it only existed locally and never surfaced)
+            log.append(msg)
+            with jobs_lock:
+                state["jobs"][job_id]["log"] = list(log[-15:])
+
         try:
             with jobs_lock:
                 state["jobs"][job_id]["status"] = "captions"
@@ -299,31 +316,41 @@ def create_app(manifest_path: str | Path | None = None,
             targets = [t for t in manifest["tracks"]
                        if t.get("included", True)
                        and (not t.get("caption") or not t.get("tags"))]
-            log.append(f"{len(targets)} track(s) missing captions/tags")
+            _lg(f"{len(targets)} track(s) missing captions/tags")
             engine = state["settings"].get("caption_engine", "clap")
             if engine != "clap":
                 from .captioning import moss_engine_info
                 info = moss_engine_info(engine)
-                log.append(f"engine: {info['model_id']} \u2014 free-form descriptive captions")
+                _lg(f"engine: {info['model_id']} \u2014 free-form descriptive captions")
                 if not info["installed"]:
-                    log.append(f"downloading model weights ({info['size']}) on first use \u2014 this only happens once\u2026")
+                    _lg(f"downloading model weights ({info['size']}) on first use \u2014 this only happens once\u2026")
             else:
-                log.append("engine: CLAP (laion/clap-htsat-fused) — fast phrase suggestions")
+                _lg("engine: CLAP (laion/clap-htsat-fused) — fast phrase suggestions")
             done = failed = 0
             for n, track in enumerate(targets, 1):
                 try:
                     result = suggest_caption(track["path"], engine=engine)
                     if result["caption"]:
                         track["caption"] = result["caption"]
-                    # persist suggested phrases as keyword tags (strings only);
-                    # MOSS returns no phrase list, so keep existing tags then
+                    # persist suggested phrases as keyword tags (strings only)
                     if result["tags"]:
                         track["tags"] = [p for p, _ in result["tags"]]
                     done += 1
-                    log.append(f"[{n}/{len(targets)}] {track['relpath']} -> {result['caption']}")
+                    _lg(f"[{n}/{len(targets)}] {track['relpath']} -> {result['caption']}")
+                    # live progress for the UI: fill each track's row as soon
+                    # as its caption lands, instead of only at job end
+                    with jobs_lock:
+                        state["jobs"][job_id]["progress"] = {
+                            "done": n, "total": len(targets),
+                            "last": {"relpath": track["relpath"],
+                                     "caption": result["caption"],
+                                     "tags": [p for p, _ in result["tags"]]}}
                 except Exception as e:
                     failed += 1
-                    log.append(f"[{n}/{len(targets)}] ! {Path(track['relpath']).name}: {e}")
+                    _lg(f"[{n}/{len(targets)}] ! {Path(track['relpath']).name}: {e}")
+                    with jobs_lock:
+                        state["jobs"][job_id]["progress"] = {
+                            "done": n, "total": len(targets), "last": None}
                 if n % 5 == 0 or n == len(targets):
                     _save_manifest(manifest)  # checkpoint progress
             with jobs_lock:

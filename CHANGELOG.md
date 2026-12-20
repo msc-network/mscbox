@@ -12,8 +12,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 - Auto-captioning now **persists its suggested phrases as keyword tags** on each track (previously computed and discarded). Tags feed the prompt-helper chips and appear in caption exports. "Auto-caption all" targets any included track missing a caption *or* tags, so existing libraries can be backfilled with one click
+- **MOSS captions become usable tags**: free-form MOSS prose is mined into reusable prompt hints — tempo (`"120 BPM"`), key (`"key of C minor"`), vocal status, plus genre/mood/instrument/production keywords — using deterministic text extraction (no extra model downloads). Tags land in the existing manifest `tags` list
+- **Caption progress is now visible and live**: single-track captioning keeps a persistent status message until it finishes; batch captioning reports `n/m` progress and **fills each track's row as soon as its caption lands** instead of only refreshing at job end (works for all engines)
 
 ### Fixed
+- **Caption-job logs no longer vanish**: the batch auto-caption log was kept locally but never written into the job state, so the UI showed captioning text for a moment and then went blank. It now mirrors into job state live, alongside the `n/m` progress
+- Only one caption can run at a time: starting a second caption while one is in flight returns a clear "another caption is already running" message instead of queueing silently or racing
 - MOSS caption engine works end-to-end under **transformers v5**: vendored model code patched for the v5 Whisper-encoder return-type change and for v5's generation loop (each decode step passes the growing full sequence, so the audio-token mask is now extended to match inside `forward`). Model also loads with `use_kernels=False`, avoiding HF-API publisher-trust checks that fail outright under rate limits
 - MOSS captioning is **much faster**: the vendored model now returns and reuses a proper KV cache under transformers v5 (`prepare_inputs_for_generation` delegates to the generic v5 implementation and strips audio tensors on decode steps). Previously every generated token re-ran the full ~1200-token sequence *including the audio encoder*; caption generation drops from ~30–70 s/track to ~15 s (plus one-time model load)
 

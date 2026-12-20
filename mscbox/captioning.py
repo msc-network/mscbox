@@ -205,6 +205,96 @@ def _get_moss(model_id: str | None = None):
     return _MOSS[model_id]
 
 
+# ---------------------------------------------------------------------------
+# Lightweight NLP over MOSS free-form captions: mine the prose for reusable
+# prompt hints (BPM, musical key, tempo feel, genre/mood/instrument/production
+# keywords) so a descriptive caption also yields tags for the prompt helpers.
+# Deterministic regex + vocabulary matching — no extra model downloads.
+# ---------------------------------------------------------------------------
+
+_MOSS_TAG_VOCAB = [
+    # genre / style
+    "ambient", "drone", "noise", "experimental", "electronic", "electronica",
+    "techno", "house", "IDM", "glitch", "breakbeat", "synthwave", "retrowave",
+    "trip hop", "downtempo", "hip hop", "drum and bass", "cinematic",
+    "film score", "lo-fi", "industrial", "abstract", "post-rock", "shoegaze",
+    "minimal", "classical", "jazz", "blues", "soul", "funk", "metal",
+    "punk", "folk", "reggae", "dub", "trap", "video game music", "pop",
+    "rock",
+    # mood / character
+    "dark", "atmospheric", "brooding", "melancholic", "uplifting", "calm",
+    "peaceful", "energetic", "driving", "dreamy", "ethereal", "aggressive",
+    "intense", "mysterious", "eerie", "warm", "nostalgic", "hypnotic",
+    "meditative", "tense", "soothing", "bright", "melancholy", "haunting",
+    # instrumentation
+    "synthesizer", "synth", "piano", "electric guitar", "guitar", "bass",
+    "drums", "percussion", "strings", "violin", "cello", "saxophone",
+    "trumpet", "flute", "organ", "choir", "arpeggios", "pads",
+    # production / texture
+    "reverb", "delay", "distortion", "granular", "sidechain", "stereo",
+    "sparse", "layered", "textural", "polished production", "raw recording",
+]
+
+_MOSS_TEMPO_PHRASES = ["slow tempo", "fast tempo", "moderate tempo",
+                       "uptempo", "downtempo", "mid-tempo"]
+
+
+def extract_tags_from_caption(text: str) -> list[str]:
+    """Mine a free-form description for reusable prompt-hint tags.
+
+    Extracts (in priority order): BPM value, musical key, tempo-feel
+    phrases, vocals vs instrumental, then vocabulary keywords (genre, mood,
+    instrumentation, production). Matching is case-insensitive with word
+    boundaries; redundant shorter tags contained in a longer matched phrase
+    are dropped (e.g. "synth" when "synthesizer" matched).
+    """
+    import re
+    if not text:
+        return []
+    low = text.lower()
+    found: list[str] = []
+
+    # numeric tempo + key are the most valuable, most specific hints
+    m = re.search(r"(\d{2,3})\s*(?:bpm|beats per minute)", low)
+    if m:
+        found.append(f"{m.group(1)} BPM")
+    # case-sensitive on purpose: note names are capitalised, so the English
+    # article "a major" is not mistaken for the note A major
+    m = re.search(r"key of ([A-G](?:[#b\u266f\u266d])?\s?(?:major|minor))", text)
+    if not m:
+        m = re.search(r"\b([A-G](?:[#b\u266f\u266d])?\s(?:major|minor))\b", text)
+    if m:
+        found.append("key of " + " ".join(m.group(1).split()))
+
+    for phrase in _MOSS_TEMPO_PHRASES:
+        if re.search(r"\b" + re.escape(phrase) + r"\b", low):
+            found.append(phrase)
+
+    if re.search(r"\b(?:no|without) vocals\b|\binstrumental\b", low):
+        found.append("instrumental, no vocals")
+    elif re.search(r"\bvocal(?:s|led)?\b|\bsung\b", low):
+        found.append("vocals")
+
+    for phrase in _MOSS_TAG_VOCAB:
+        # allow a trailing plural ("synthesizers", "drones", "pads")
+        if re.search(r"\b" + re.escape(phrase) + r"s?\b", low):
+            found.append(phrase)
+
+    # de-duplicate (case-insensitive) and drop tags fully contained in a
+    # longer matched tag ("synth" inside "synthesizer", "noise" inside
+    # "granular noise")
+    seen: set[str] = set()
+    deduped: list[str] = []
+    for tag in found:
+        key = tag.lower()
+        if key in seen or any(key in other.lower() and key != other.lower()
+                              for other in found):
+            continue
+        seen.add(key)
+        deduped.append(tag)
+    return deduped[:15]
+
+
 def moss_caption(path: str | Path, engine: str = "moss") -> dict:
     """Free-form caption via MOSS-Audio. Returns the same shape as CLAP."""
     import torch
@@ -226,4 +316,6 @@ def moss_caption(path: str | Path, engine: str = "moss") -> dict:
         input_len = inputs["input_ids"].shape[1]
         text = proc.decode(generated_ids[0, input_len:], skip_special_tokens=True)
     text = " ".join(str(text).split()).strip()
-    return {"caption": text or None, "tags": []}
+    # mine the prose for reusable prompt hints (BPM, key, genre, mood, …)
+    tags = [(tag, 1.0) for tag in extract_tags_from_caption(text)]
+    return {"caption": text or None, "tags": tags}
