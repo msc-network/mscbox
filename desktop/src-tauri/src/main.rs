@@ -319,14 +319,24 @@ fn managed_env(report: &Status) -> Option<Child> {
     let env_dir = home.join("env");
     let py = env_dir.join(if cfg!(windows) { "Scripts\\python.exe" } else { "bin/python" });
     let marker = env_dir.join(".mscbox-ready");
+    // the desktop app version this environment was last refreshed for — when a
+    // new installer ships, the fast path is skipped so `uv pip install` refreshes
+    // the Python package to whatever is newest on PyPI (cached, usually seconds)
+    let app_ver = env!("CARGO_PKG_VERSION");
+    let marker_current = std::fs::read_to_string(&marker)
+        .map(|c| c.contains(&format!("app={app_ver}")))
+        .unwrap_or(false);
 
-    // fast path: previously bootstrapped successfully → offline start, no checks
-    if marker.is_file() && py.is_file() {
+    // fast path: previously bootstrapped for THIS app version → offline start, no checks
+    if marker_current && py.is_file() {
         report.phase("info", "starting managed environment…");
         let mut cmd = Command::new(&py);
         cmd.arg("-m").arg("mscbox").arg("serve")
             .arg("--port").arg(PORT.to_string()).arg("--no-browser");
         return spawn_and_wait(&mut cmd, report, Duration::from_secs(120));
+    }
+    if marker.is_file() && py.is_file() {
+        report.phase("info", "new mscbox version — refreshing your environment…");
     }
 
     // create the venv (uv fetches a matching CPython automatically if needed)
@@ -377,7 +387,7 @@ fn managed_env(report: &Status) -> Option<Child> {
     report.phase("info", &format!("spawning {} -m mscbox serve", py.display()));
     match spawn_and_wait(&mut cmd, report, Duration::from_secs(120)) {
         Some(child) if server_ready() => {
-            let _ = std::fs::write(&marker, format!("spec={spec}\n"));
+            let _ = std::fs::write(&marker, format!("spec={spec}\napp={app_ver}\n"));
             report.phase("info", "environment ready — starting mscbox…");
             Some(child)
         }
@@ -457,8 +467,36 @@ fn resolve_backend(report: &Status) -> Option<Child> {
 
 struct BackendChild(std::sync::Mutex<Option<Child>>);
 
+/// Open an http(s) URL in the user's default browser. The UI is served from a
+/// remote origin inside the webview, where target="_blank" links do nothing on
+/// their own — the frontend routes external clicks through this command.
+#[tauri::command]
+fn open_external(url: String) -> Result<(), String> {
+    if !(url.starts_with("http://") || url.starts_with("https://")) {
+        return Err(format!("refusing to open non-http URL: {url}"));
+    }
+    #[cfg(windows)]
+    {
+        let mut c = no_console(Command::new("rundll32.exe"));
+        c.args(["url.dll,FileProtocolHandler", &url]);
+        c.spawn().map_err(|e| format!("open failed: {e}"))?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("open").arg(&url)
+            .spawn().map_err(|e| format!("open failed: {e}"))?;
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        no_console(Command::new("xdg-open")).arg(&url)
+            .spawn().map_err(|e| format!("open failed: {e}"))?;
+    }
+    Ok(())
+}
+
 fn main() {
     tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![open_external])
         .setup(|app| {
             use tauri::Manager;
             let win = app.get_webview_window("main")

@@ -239,6 +239,23 @@
   } catch (e) { /* storage unavailable — don't block the app */ }
 })();
 </script>
+<script>
+// External links open in the system browser. Inside the Tauri shell, target="_blank"
+// does nothing on its own, so route http(s) clicks through the native opener; in a
+// plain browser window.__TAURI_INTERNALS__ is absent and normal navigation applies.
+document.addEventListener('click', function (e) {
+  var t = e.target;
+  if (!t || !t.closest || !window.__TAURI_INTERNALS__) return;
+  var a = t.closest('a[href]');
+  if (!a) return;
+  var href = a.getAttribute('href') || '';
+  if (!/^https?:\/\//i.test(href)) return;
+  e.preventDefault();
+  window.__TAURI_INTERNALS__.invoke('open_external', { url: href }).catch(function () {
+    window.open(href, '_blank');
+  });
+});
+</script>
 <script src="/ui/app.js"></script>
 </body>
 </html>

@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.3] - 2026-12-20
+
+### Fixed
+- External links (changelog, terms, GitHub) now open in the system browser from inside the desktop app — previously `target="_blank"` did nothing in the Tauri webview; a native `open_external` command plus a Tauri capability for the served UI handles this, with graceful fallback in plain-browser mode
+- The managed Python environment now refreshes itself when a new desktop version ships (the ready-marker records the app version); previously an installed app kept running its original PyPI package forever until the env was deleted manually
+
+### Added
+- `mscbox` is published to PyPI again with each release — the desktop app installs and upgrades from there, so in-app versions match the repo instead of showing a stale 0.1.0
+
 ## [0.1.2] - 2026-12-20
 
 ### Fixed
