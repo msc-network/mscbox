@@ -14,6 +14,12 @@ Built on [Meta's AudioCraft](https://github.com/facebookresearch/audiocraft)
 
 > 🎧 **[Hear an example](examples/generation_demo.wav)** — 8 seconds of music generated
 > locally by mscbox, straight from the machine it runs on. No DAW, no cloud.
+>
+> The repo also ships two **example style adapters** (`adapters/antikue-v1` / `v2`)
+> trained on Cromon's own recordings — ~6 hours of music from a personal catalog
+> (92 tracks). They're included as a working reference: select one in Generate to hear
+> how fine-tuning shifts the output. Your mileage will differ until you train your own
+> adapters on **your** library.
 
 > **Status: alpha.** Dataset pipeline, clip preparation, local web UI, training jobs,
 > the adapter library and a native desktop shell (Tauri) with managed-environment
