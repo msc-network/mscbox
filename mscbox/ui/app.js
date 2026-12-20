@@ -1173,7 +1173,8 @@ for (const t of TABS) {
 let appSettings = { base_model: "small", caption_engine: "clap" };
 const CAP_ENGINES = {
   clap: "CLAP — scores your audio against a small fixed phrase list. Instant, no download; captions are generic and you refine them by hand.",
-  moss: "MOSS-Audio-4B — writes free-form descriptions (genre, mood, instrumentation, tempo feel, production). Much better LoRA training text, but ~8 GB one-time download and several seconds per track. First auto-caption run shows the download progress in its log.",
+  moss: "MOSS-Audio-4B — writes free-form descriptions (genre, mood, instrumentation, tempo feel, production). Much better LoRA training text, but ~10 GB one-time download and slower per track. First auto-caption run shows the download progress in its log.",
+  "moss-8b": "MOSS-Audio-8B — the larger MOSS variant: the most descriptive captions of the three, at ~16 GB one-time download. Needs a large GPU (~17 GB VRAM in bf16); on smaller cards it will spill to CPU and crawl.",
 };
 
 async function loadCaptionEngines() {
@@ -1203,7 +1204,8 @@ async function loadSettings() {
     loadCaptionEngines().then(() => {
       const sel = $("#set-capengine");
       if (sel) {
-        sel.value = appSettings.caption_engine === "moss" ? "moss" : "clap";
+        sel.value = (appSettings.caption_engine === "moss" || appSettings.caption_engine === "moss-8b")
+          ? appSettings.caption_engine : "clap";
         updateCapEngineHelp();
       }
     });

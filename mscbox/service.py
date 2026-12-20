@@ -267,12 +267,14 @@ def create_app(manifest_path: str | Path | None = None,
             raise HTTPException(404, "Track not found")
         track = manifest["tracks"][index]
         engine = state["settings"].get("caption_engine", "clap")
-        if engine == "moss":
-            from .captioning import moss_installed
-            if not moss_installed():
+        if engine != "clap":
+            from .captioning import moss_engine_info
+            info = moss_engine_info(engine)
+            if not info["installed"]:
                 raise HTTPException(
-                    409, "MOSS model (~8 GB) is not downloaded yet — run "
-                         "\u2728 Auto-caption (it downloads the model on first use), then retry")
+                    409, f"{info['model_id'].split('/')[-1]} ({info['size']}) is not "
+                         "downloaded yet \u2014 run \u2728 Auto-caption (it downloads the "
+                         "model on first use), then retry")
         try:
             result = suggest_caption(track["path"], engine=engine)
         except Exception as e:
@@ -299,11 +301,12 @@ def create_app(manifest_path: str | Path | None = None,
                        and (not t.get("caption") or not t.get("tags"))]
             log.append(f"{len(targets)} track(s) missing captions/tags")
             engine = state["settings"].get("caption_engine", "clap")
-            if engine == "moss":
-                from .captioning import moss_installed
-                log.append("engine: MOSS-Audio-4B — free-form descriptive captions")
-                if not moss_installed():
-                    log.append("downloading MOSS weights (~8 GB) on first use \u2014 this only happens once\u2026")
+            if engine != "clap":
+                from .captioning import moss_engine_info
+                info = moss_engine_info(engine)
+                log.append(f"engine: {info['model_id']} \u2014 free-form descriptive captions")
+                if not info["installed"]:
+                    log.append(f"downloading model weights ({info['size']}) on first use \u2014 this only happens once\u2026")
             else:
                 log.append("engine: CLAP (laion/clap-htsat-fused) — fast phrase suggestions")
             done = failed = 0
@@ -761,20 +764,28 @@ def create_app(manifest_path: str | Path | None = None,
     @app.get("/api/caption-engines")
     def caption_engines():
         """Available captioning backends and whether their weights are local."""
-        from .captioning import MOSS_MODEL_ID, moss_installed
-        return {"engines": [
+        from .captioning import MOSS_ENGINES, moss_engine_info
+        engines = [
             {"id": "clap", "name": "CLAP (fast)", "installed": True,
              "description": "laion/clap-htsat-fused \u2014 scores a fixed phrase vocabulary; instant, no download."},
-            {"id": "moss", "name": "MOSS-Audio-4B (descriptive)",
-             "installed": moss_installed(), "model_id": MOSS_MODEL_ID,
-             "description": "OpenMOSS-Team/MOSS-Audio-4B-Instruct \u2014 writes free-form descriptions; ~8 GB download on first use, slower per track."},
-        ]}
+        ]
+        names = {"moss": "MOSS-Audio-4B", "moss-8b": "MOSS-Audio-8B"}
+        for eid, (model_id, size) in MOSS_ENGINES.items():
+            info = moss_engine_info(eid)
+            engines.append(
+                {"id": eid, "name": f"{names.get(eid, eid)} (descriptive)",
+                 "installed": info["installed"], "model_id": model_id,
+                 "description": (f"OpenMOSS-Team \u2014 writes free-form descriptions; {size} "
+                                 f"download on first use, slower per track.")})
+        return {"engines": engines}
 
     @app.post("/api/settings")
     def update_settings(upd: SettingsUpdate):
         if upd.caption_engine is not None:
-            if upd.caption_engine not in ("clap", "moss"):
-                raise HTTPException(422, "caption_engine must be 'clap' or 'moss'")
+            from .captioning import MOSS_ENGINES
+            if upd.caption_engine != "clap" and upd.caption_engine not in MOSS_ENGINES:
+                raise HTTPException(
+                    422, f"caption_engine must be 'clap' or one of {sorted(MOSS_ENGINES)}")
             state["settings"]["caption_engine"] = upd.caption_engine
         if upd.base_model is not None:
             from .training import BASE_MODELS, resolve_base_model

@@ -100,10 +100,11 @@ def suggest_caption(path: str | Path, engine: str = "clap",
     """Return {"caption": str, "tags": [(phrase, score), ...]} for a track.
 
     ``engine`` selects the captioning backend: "clap" (default, fast,
-    zero-shot phrase vocabulary) or "moss" (MOSS-Audio-4B free-form captions).
+    zero-shot phrase vocabulary) or one of the MOSS engine ids in
+    :data:`MOSS_ENGINES` (free-form descriptive captions).
     """
-    if engine == "moss":
-        return moss_caption(path)
+    if engine in MOSS_ENGINES:
+        return moss_caption(path, engine=engine)
     import torch
 
     model = _get_model()
@@ -134,7 +135,14 @@ def suggest_caption(path: str | Path, engine: str = "clap",
 # ~10 GB weights, downloaded on first use; roughly 30-60 s per track on GPU.
 # ---------------------------------------------------------------------------
 
-MOSS_MODEL_ID = "OpenMOSS-Team/MOSS-Audio-4B-Instruct"
+# Available MOSS caption engines: id -> (HuggingFace model id, approx
+# download size). All share the vendored MossAudioModel architecture; the
+# larger variant just needs more VRAM (~17 GB for 8B in bf16).
+MOSS_ENGINES = {
+    "moss": ("OpenMOSS-Team/MOSS-Audio-4B-Instruct", "~10 GB"),
+    "moss-8b": ("OpenMOSS-Team/MOSS-Audio-8B-Instruct", "~16 GB"),
+}
+MOSS_MODEL_ID = MOSS_ENGINES["moss"][0]  # default variant
 _MOSS_SNIFF_SECONDS = 30.0
 _MOSS_PROMPT = (
     "You are writing a training caption for an AI music generator. "
@@ -142,15 +150,16 @@ _MOSS_PROMPT = (
     "mood, instrumentation, tempo and rhythmic feel, and production "
     "characteristics. Do not use bullet points."
 )
-_MOSS = None  # (model, processor) singleton
+_MOSS: dict[str, tuple] = {}  # model id -> (model, processor) singletons
 
 
-def moss_installed() -> bool:
-    """True when MOSS weights appear in the local HuggingFace cache."""
+def moss_installed(model_id: str | None = None) -> bool:
+    """True when the given MOSS variant's weights are in the local HF cache."""
     import os
+    model_id = model_id or MOSS_MODEL_ID
     hf_home = os.environ.get("HF_HOME")
     hub = (Path(hf_home) / "hub") if hf_home else (Path.home() / ".cache" / "huggingface" / "hub")
-    snap_dir = hub / f"models--{MOSS_MODEL_ID.replace('/', '--')}" / "snapshots"
+    snap_dir = hub / f"models--{model_id.replace('/', '--')}" / "snapshots"
     if not snap_dir.exists():
         return False
     for snapshot in snap_dir.iterdir():
@@ -163,10 +172,17 @@ def moss_installed() -> bool:
     return False
 
 
-def _get_moss():
-    global _MOSS
-    if _MOSS is not None:
-        return _MOSS
+def moss_engine_info(engine: str) -> dict:
+    """Registry info for a MOSS engine id, for API/UI reporting."""
+    model_id, size = MOSS_ENGINES.get(engine, MOSS_ENGINES["moss"])
+    return {"model_id": model_id, "size": size,
+            "installed": moss_installed(model_id)}
+
+
+def _get_moss(model_id: str | None = None):
+    model_id = model_id or MOSS_MODEL_ID
+    if model_id in _MOSS:
+        return _MOSS[model_id]
     import torch
     from .moss.modeling_moss_audio import MossAudioModel
     from .moss.processing_moss_audio import MossAudioProcessor
@@ -177,22 +193,23 @@ def _get_moss():
     # for no kernels; fall back for older transformers that lack the kwarg.
     try:
         model = MossAudioModel.from_pretrained(
-            MOSS_MODEL_ID, trust_remote_code=True, torch_dtype="auto",
+            model_id, trust_remote_code=True, torch_dtype="auto",
             device_map=device, use_kernels=False)
     except (TypeError, ValueError):
         model = MossAudioModel.from_pretrained(
-            MOSS_MODEL_ID, trust_remote_code=True, torch_dtype="auto",
+            model_id, trust_remote_code=True, torch_dtype="auto",
             device_map=device)
     model.eval()
-    proc = MossAudioProcessor.from_pretrained(MOSS_MODEL_ID, trust_remote_code=True)
-    _MOSS = (model, proc)
-    return _MOSS
+    proc = MossAudioProcessor.from_pretrained(model_id, trust_remote_code=True)
+    _MOSS[model_id] = (model, proc)
+    return _MOSS[model_id]
 
 
-def moss_caption(path: str | Path) -> dict:
+def moss_caption(path: str | Path, engine: str = "moss") -> dict:
     """Free-form caption via MOSS-Audio. Returns the same shape as CLAP."""
     import torch
-    model, proc = _get_moss()
+    model_id = MOSS_ENGINES.get(engine, MOSS_ENGINES["moss"])[0]
+    model, proc = _get_moss(model_id)
     sr = int(getattr(proc.config, "mel_sr", 16000) or 16000)
     audio = _load_audio(path, seconds=_MOSS_SNIFF_SECONDS)
     with torch.no_grad():

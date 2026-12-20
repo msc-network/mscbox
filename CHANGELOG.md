@@ -8,7 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- **Pluggable caption engines** — Settings now has a *Caption engine* selector: the fast CLAP phrase-scorer (default, no download) or **MOSS-Audio-4B**, which writes free-form descriptive captions (genre, mood, instrumentation, tempo feel, production) instead of picking from a fixed vocabulary. MOSS weights (~8 GB) download on first use with progress shown in the auto-caption log; per-track captioning explains itself if the model isn't installed yet. Model code vendored under `mscbox/moss/` (Apache-2.0)
+- **Pluggable caption engines** — Settings now has a *Caption engine* selector: the fast CLAP phrase-scorer (default, no download) or either **MOSS-Audio** variant — **4B** (~10 GB) or the larger **8B** (~16 GB, needs ~17 GB VRAM) — which write free-form descriptive captions (genre, mood, instrumentation, tempo feel, production) instead of picking from a fixed vocabulary. MOSS weights download on first use with progress shown in the auto-caption log; per-track captioning explains itself if the model isn't installed yet. Model code vendored under `mscbox/moss/` (Apache-2.0)
 
 ### Changed
 - Auto-captioning now **persists its suggested phrases as keyword tags** on each track (previously computed and discarded). Tags feed the prompt-helper chips and appear in caption exports. "Auto-caption all" targets any included track missing a caption *or* tags, so existing libraries can be backfilled with one click

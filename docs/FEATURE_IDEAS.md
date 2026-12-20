@@ -19,9 +19,15 @@ were mentioned in conversation but never fully specified.
   a 4090 and absorbs style much more strongly than a rank-8/16 LoRA. Trade-off:
   one model per fine-tune instead of swappable adapters. Decide packaging + UI.
 - **Pluggable caption engines (Settings selector)** — ✅ implemented in
-  [Unreleased]: CLAP default + MOSS-Audio-4B option, vendored model code,
-  on-demand ~8GB download. Remaining: verify MOSS runtime output quality and
-  consider exposing the caption prompt as a user-editable setting.
+  [Unreleased]: CLAP default + MOSS-Audio-4B and MOSS-Audio-8B options,
+  vendored model code, on-demand downloads (~10 GB / ~16 GB). Remaining:
+  consider exposing the caption prompt as a user-editable setting, and
+  evaluating the MOSS-Thinking variants (longer reasoning traces — may need
+  a bigger max_new_tokens budget and a "reasoning" toggle in Settings).
+- **More analysis metadata from captions** — tempo/key/BPM are already
+  inferred inside MOSS descriptions; a dedicated analysis pass (librosa or
+  essentia) could store structured fields (bpm, key, loudness) in the track
+  manifest for prompt helpers and filtering.
 - **MERT style-similarity tools** — `m-a-p/MERT-v1-95M` is a self-supervised
   music encoder: no zero-shot text tagging, but great for "tracks in my library
   that sound like this one", smarter near-duplicate detection than content hash,
