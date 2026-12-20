@@ -271,7 +271,9 @@ def create_app(manifest_path: str | Path | None = None,
             raise HTTPException(500, f"Auto-caption failed: {e}")
         if result["caption"]:
             track["caption"] = result["caption"]
-            _save_manifest(manifest)
+        # persist suggested phrases as keyword tags (strings only)
+        track["tags"] = [p for p, _ in result["tags"]]
+        _save_manifest(manifest)
         return {"ok": True, "caption": result["caption"], "tags": result["tags"]}
 
     def _run_auto_caption_all(job_id: str):
@@ -283,16 +285,19 @@ def create_app(manifest_path: str | Path | None = None,
                 state["cap_busy"] = True
             manifest = _load_manifest()
             targets = [t for t in manifest["tracks"]
-                       if t.get("included", True) and not t.get("caption")]
-            log.append(f"{len(targets)} untagged included track(s)")
+                       if t.get("included", True)
+                       and (not t.get("caption") or not t.get("tags"))]
+            log.append(f"{len(targets)} track(s) missing captions/tags")
             done = failed = 0
             for n, track in enumerate(targets, 1):
                 try:
                     result = suggest_caption(track["path"])
                     if result["caption"]:
                         track["caption"] = result["caption"]
-                        done += 1
-                        log.append(f"[{n}/{len(targets)}] {track['relpath']} -> {result['caption']}")
+                    # persist suggested phrases as keyword tags (strings only)
+                    track["tags"] = [p for p, _ in result["tags"]]
+                    done += 1
+                    log.append(f"[{n}/{len(targets)}] {track['relpath']} -> {result['caption']}")
                 except Exception as e:
                     failed += 1
                     log.append(f"[{n}/{len(targets)}] ! {Path(track['relpath']).name}: {e}")

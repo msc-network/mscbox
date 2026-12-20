@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Auto-captioning now **persists its suggested phrases as keyword tags** on each track (previously computed and discarded). Tags feed the prompt-helper chips and appear in caption exports. "Auto-caption all" targets any included track missing a caption *or* tags, so existing libraries can be backfilled with one click
+
 ### Added
 - Caption export/import in the Library toolbar: **Export captions** downloads every caption and tag as a portable JSON file (keyed by content hash, with filename for humans); **Import captions** re-applies it to matching tracks after a library reset or on another machine — hashes are authoritative, filenames are the fallback, and you choose overwrite-vs-fill-blanks at import time
 - `docs/FEATURE_IDEAS.md` — running wishlist so good ideas stop getting lost between sessions
