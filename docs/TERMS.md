@@ -126,9 +126,11 @@ text is always published at <https://mscbox.com/terms.html> and in this reposito
 ## 12. Company & contact
 
 **Cromon Ltd** — registered in England and Wales (company number: `[COMPANY NUMBER]`; registered
-office: `[REGISTERED OFFICE ADDRESS]`). Legal and copyright enquiries:
-`legal@mscbox.com`. General questions, bugs and features: [GitHub issues](https://github.com/msc-network/mscbox)
-— best-effort, no obligation to respond.
+office: `[REGISTERED OFFICE ADDRESS]`). Contact for legal, copyright and security matters,
+and for general questions, bugs and features: open a discussion or issue on
+[GitHub](https://github.com/msc-network/mscbox) (security reports via the repository's private
+vulnerability reporting — see [SECURITY.md](SECURITY.md)). All channels are best-effort, with no
+obligation to respond.
 
 ---
 

@@ -2,10 +2,10 @@
 
 ## Reporting a vulnerability
 
-Please report security issues **privately** — either via GitHub's
+Please report security issues **privately** via GitHub's
 [private vulnerability reporting](https://github.com/msc-network/mscbox/security/advisories/new)
-for this repository, or by email to `security@mscbox.com` if you prefer. Please avoid opening a
-public issue for unpatched vulnerabilities.
+for this repository — that's the reliable channel (there is no dedicated security mailbox).
+Please avoid opening a public issue for unpatched vulnerabilities.
 
 We'll aim to acknowledge reports within a week and agree disclosure timings with you. This is a
 best-effort, community-maintained project — no guaranteed SLA, but reports are read.
