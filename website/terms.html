@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Terms &amp; License — mscbox</title>
-<meta name="description" content="mscbox terms: MIT licensed software provided as-is, your responsibility for training material and generated audio, no endorsement of copyright infringement.">
+<meta name="description" content="mscbox terms: MIT licensed software provided as-is, your responsibility for training material and generated audio, MusicGen weights are CC-BY-NC, no endorsement of copyright infringement.">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
@@ -15,6 +15,14 @@ if (/(^|\.)mscbox\.net$/.test(location.hostname)) {
   location.replace('https://mscbox.com' + location.pathname + location.search + location.hash);
 }
 </script>
+<style>
+.terms p { color: var(--muted); font-size: 15px; line-height: 1.7; }
+.terms strong { color: var(--text); }
+.terms a { color: var(--teal-bright); }
+.terms table { width: 100%; border-collapse: collapse; margin: 14px 0 20px; font-size: 13.5px; }
+.terms th, .terms td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); color: var(--muted); vertical-align: top; }
+.terms th { color: var(--text); font-weight: 600; }
+</style>
 </head>
 <body>
 
@@ -33,38 +41,60 @@ if (/(^|\.)mscbox\.net$/.test(location.hostname)) {
   </div>
 </nav>
 
-<div class="wrap" style="max-width:820px;padding-top:56px">
+<div class="wrap terms" style="max-width:820px;padding-top:56px">
 
 <h1 style="font-size:34px;margin-bottom:6px">Terms &amp; License</h1>
-<p class="docs-sub">Version 1.0 — effective 20 December 2026. In plain terms: the software is yours to use freely, under an MIT license, as-is and with no promises attached. What you feed it and what you do with the music that comes out is entirely your business.</p>
+<p class="docs-sub">Version 1.1 — effective 20 December 2026. In plain terms: the software is yours to use freely, under an MIT license, as-is and with no promises attached. What you feed it and what you do with the music that comes out is entirely your business — including sorting out whether that music is anyone else's.</p>
 
-<h2 class="docs-h2">1. The software</h2>
-<p style="color:var(--muted);font-size:15px;line-height:1.7">mscbox is open-source software released under the <a href="https://github.com/msc-network/mscbox/blob/main/LICENSE" style="color:var(--teal)">MIT license</a> (Copyright © 2026 Cromon Ltd). You may use, copy, modify, merge, publish, distribute, sublicense and sell copies of it, subject to the MIT license terms reproduced in the repository's LICENSE file.</p>
+<h2 class="docs-h2">1. The software, and how these terms relate to the MIT licence</h2>
+<p>mscbox is open-source software released under the <a href="https://github.com/msc-network/mscbox/blob/main/LICENSE" style="color:var(--teal)">MIT license</a> (Copyright © 2026 Cromon Ltd). You may use, copy, modify, merge, publish, distribute, sublicense and sell copies of it, subject to the MIT license terms reproduced in the repository's LICENSE file. These terms are supplementary notices and conditions of use; they do not retract or narrow the rights MIT grants you in the source code itself. Where these terms impose additional contractual obligations (for example sections 6 and 7), those apply to the extent enforceable in your jurisdiction, and where you have expressly accepted them.</p>
 
 <h2 class="docs-h2">2. Provided "as-is", no support</h2>
-<p style="color:var(--muted);font-size:15px;line-height:1.7">The software is provided <strong>"as is", without warranty of any kind</strong>, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose and non-infringement. The authors and copyright holders accept no support obligation — issues, features and fixes are best-effort and community-driven. You assume the cost of all necessary servicing, repair or correction.</p>
+<p>The software is provided <strong>"as is", without warranty of any kind</strong>, express or implied, including but not limited to the warranties of merchantability, fitness for a particular purpose and non-infringement. The authors and copyright holders accept no support obligation — issues, features and fixes are best-effort and community-driven. You assume the cost of all necessary servicing, repair or correction.</p>
 
 <h2 class="docs-h2">3. Limitation of liability</h2>
-<p style="color:var(--muted);font-size:15px;line-height:1.7">To the maximum extent permitted by law, the authors and copyright holders shall not be liable for any claim, damages or other liability — whether in action of contract, tort or otherwise — arising from, out of or in connection with the software or its use. In practice: if a training run corrupts your afternoon, a generation melts your GPU thermals, or an adapter produces something unlistenable at 3am, that is between you and the machine.</p>
+<p>To the maximum extent permitted by law, the authors and copyright holders shall not be liable for any claim, damages or other liability — whether in action of contract, tort or otherwise — arising from, out of or in connection with the software or its use. This includes, without limitation: loss or corruption of audio files, datasets and trained adapters; hardware wear, damage and excessive resource consumption; electricity, hosting and compute costs; loss of income, royalties or business opportunities; copyright claims and distribution takedowns relating to your material or outputs; incompatibility with future drivers or dependencies; and security vulnerabilities in third-party components.</p>
+<p>Nothing in these terms excludes or limits liability for death or personal injury caused by negligence, for fraud or fraudulent misrepresentation, or for any other liability that cannot lawfully be excluded or limited. Nothing affects your statutory rights as a consumer where applicable.</p>
 
 <h2 class="docs-h2">4. Your music, your responsibility</h2>
-<p style="color:var(--muted);font-size:15px;line-height:1.7">mscbox runs entirely on your hardware with your files. You are solely responsible for the audio you load into it — your recordings, unfinished sketches, loops and stems — and for holding whatever rights (ownership, licence, clearance) are needed to use that material for personal or commercial purposes, including fine-tuning on it. mscbox claims no ownership of your input audio, the adapters you train from it, or the files it writes to your disk.</p>
+<p>mscbox runs entirely on your hardware with your files. You are solely responsible for the audio you load into it — recordings, unfinished sketches, loops and stems — and for holding whatever rights are needed to use that material, including for fine-tuning: ownership or licences in <strong>master recordings</strong>, underlying <strong>musical compositions</strong>, any <strong>performers' rights</strong>, and applicable <strong>voice and likeness rights</strong>. mscbox claims no ownership of your input audio, the adapters you train from it, or the files it writes to your disk.</p>
 
-<h2 class="docs-h2">5. Copyright &amp; generated audio — no endorsement of infringement</h2>
-<p style="color:var(--muted);font-size:15px;line-height:1.7">mscbox is a tool, and like any instrument it can be played innocently or boldly. The project makes <strong>no representation that generated output is original, non-infringing, or free of similarity</strong> to the material in your training set or to anything the underlying base model absorbed during its own training. Generated audio may resemble, quote, echo or closely approach existing recordings — including artist styles, riffs, textures and "sounds-like" territory.</p>
-<p style="color:var(--muted);font-size:15px;line-height:1.7">The project neither endorses nor discourages any particular use: from purely personal experimentation to sampling-adjacent production to wholesale reproduction of a style or a tune. Whether output is considered original, derivative, or infringing in any given case depends on the law of your jurisdiction and on the facts of each use — <strong>you are solely responsible for making that call</strong> before releasing, distributing, performing or selling anything you generate. The authors do not warrant that output will survive (or avoid) any particular copyright claim.</p>
+<h2 class="docs-h2">5. Copyright &amp; generated audio</h2>
+<p>mscbox is a general-purpose tool intended for lawful music creation, research and experimentation. <strong>Cromon Ltd does not authorise, encourage or endorse copyright infringement</strong> or the unauthorised reproduction of protected works — the project simply provides an instrument and leaves judgment to the player.</p>
+<p>The project makes no representation that generated output is original, non-infringing, or free of similarity to your training material or to anything the underlying base model absorbed during its own training. Generated audio may resemble existing recordings — styles, riffs, textures and "sounds-like" territory. <strong>Cromon does not undertake copyright clearance</strong> and does not certify generated music as safe for release: whether output is original, derivative or infringing depends on the law of your jurisdiction and on the facts of each use, and that call is yours to make before releasing, distributing, performing or selling anything you generate.</p>
 
-<h2 class="docs-h2">6. Indemnity</h2>
-<p style="color:var(--muted);font-size:15px;line-height:1.7">You agree that you are responsible for your use of the software and its outputs, and that you will defend, indemnify and hold harmless the authors and copyright holders from any third-party claim, loss or liability arising out of (a) the audio material you choose to train on, (b) the audio you generate, release or distribute using mscbox, and (c) your use or redistribution of the software itself. Put simply: claims about <em>your</em> music are yours; the project answers for the code.</p>
+<h2 class="docs-h2">6. Third-party models &amp; licences — read this if you plan to sell music made with mscbox</h2>
+<p>The MIT license covers mscbox's own source code only. Components it downloads carry their own terms, and at least one of them is <strong>not</strong> permissive:</p>
+<table>
+  <tr><th>Component</th><th>Licence</th><th>Commercial use</th></tr>
+  <tr><td>mscbox source code</td><td>MIT</td><td>Permitted</td></tr>
+  <tr><td>MusicGen model weights (<code>facebook/musicgen-small</code>, <code>facebook/musicgen-medium</code>)</td><td><strong>CC-BY-NC 4.0</strong></td><td><strong>Non-commercial only</strong></td></tr>
+  <tr><td>AudioCraft (MIT), captioning model <code>laion/clap-htsat-fused</code> (Apache-2.0), PyTorch, transformers and others</td><td>MIT / Apache-2.0 / BSD as noted in THIRD_PARTY_NOTICES.md</td><td>Permitted per those licences</td></tr>
+  <tr><td>Fine-tuned adapters you train</td><td>Depends on upstream rights</td><td>Requires your own assessment</td></tr>
+  <tr><td>Generated audio</td><td>Depends on the circumstances above and applicable law</td><td>Not automatically cleared for commercial use</td></tr>
+</table>
+<p>In particular: <strong>the MIT licence applicable to mscbox does not grant commercial usage rights in the MusicGen weights.</strong> Where mscbox downloads or uses third-party models, those models remain subject to their respective licences. Users must independently establish that their intended use of third-party models, fine-tuned weights, adapters and generated outputs is permitted under the applicable licences and laws — for commercial releases of music made with mscbox's default checkpoints, that assessment is on you (and may require a separately licensed model).</p>
 
-<h2 class="docs-h2">7. Third-party models &amp; components</h2>
-<p style="color:var(--muted);font-size:15px;line-height:1.7">The MIT license covers mscbox's own source code. Components it downloads or depends on carry their own terms — notably the underlying music generation model and its weights (for example Meta's MusicGen checkpoints fetched from Hugging Face), PyTorch, and the Python ecosystem around them. Check each component's license for how the base model weights may be used commercially; mscbox neither grants nor restricts more than those upstream licenses allow.</p>
+<h2 class="docs-h2">7. Indemnity</h2>
+<p>You agree that you are responsible for your use of the software and its outputs, and that you will defend, indemnify and hold harmless the authors and copyright holders from any third-party claim, loss or liability arising out of (a) the audio material you choose to train on, (b) the audio you generate, release or distribute using mscbox, and (c) your use or redistribution of the software itself. Put simply: claims about <em>your</em> music are yours; the project answers for the code.</p>
 
-<h2 class="docs-h2">8. Changes to these terms</h2>
-<p style="color:var(--muted);font-size:15px;line-height:1.7">These terms may be updated from time to time; the version and effective date above always reflect the current text, which is also published in the repository. Continued use after a change constitutes acceptance of it.</p>
+<h2 class="docs-h2">8. No affiliation</h2>
+<p>mscbox is made by Cromon Ltd and is not affiliated with, endorsed by, or sponsored by Meta, Hugging Face, or any other model, framework or platform provider whose names, products or marks may appear in the software (for identification only). "MusicGen" refers to Meta's research model; references are descriptive, not a claim of association.</p>
 
-<h2 class="docs-h2">Questions?</h2>
-<p style="color:var(--muted);font-size:15px;line-height:1.7">Open an issue or discussion on <a href="https://github.com/msc-network/mscbox" style="color:var(--teal)">GitHub</a> — that's where everything about mscbox lives.</p>
+<h2 class="docs-h2">9. Governing law &amp; jurisdiction</h2>
+<p>These terms are governed by the laws of <strong>England and Wales</strong>, without regard to conflict-of-law rules, and the courts of England and Wales have exclusive jurisdiction — subject in each case to any mandatory consumer-protection rules and forum rights of the country where you live.</p>
+
+<h2 class="docs-h2">10. Severability</h2>
+<p>If any provision of these terms is held unenforceable, it shall be modified to the minimum extent necessary to make it enforceable (or severed if modification is not possible), and the remaining provisions continue in full force.</p>
+
+<h2 class="docs-h2">11. Updates &amp; versions</h2>
+<p>Each release of mscbox carries the version of these terms in effect at that time (also viewable inside the app under Settings). A superseded version continues to apply to earlier releases; a new version applies from the release that introduces it, and continued use of an updated release after its publication constitutes acceptance of the updated terms for that release. The current text is always published at <a href="https://mscbox.com/terms.html" style="color:var(--teal)">mscbox.com/terms.html</a> and in the repository.</p>
+
+<h2 class="docs-h2">12. Company &amp; contact</h2>
+<p><strong>Cromon Ltd</strong> — registered in England and Wales (company number: <code>[COMPANY NUMBER]</code>; registered office: <code>[REGISTERED OFFICE ADDRESS]</code>). Legal and copyright enquiries: <code>legal@mscbox.com</code>. General questions, bugs and features: <a href="https://github.com/msc-network/mscbox" style="color:var(--teal)">GitHub issues</a> — best-effort, no obligation to respond.</p>
+
+<p class="docs-sub" style="margin-top:28px">These terms describe mscbox as a locally operated tool: your audio never leaves your machine, and Cromon distributes the application — not the third-party model weights, which you download directly from their providers under their own licences.</p>
+<p class="docs-sub">Repository copies: <a href="https://github.com/msc-network/mscbox/blob/main/docs/TERMS.md" style="color:var(--teal)">docs/TERMS.md</a> · <a href="https://github.com/msc-network/mscbox/blob/main/THIRD_PARTY_NOTICES.md" style="color:var(--teal)">THIRD_PARTY_NOTICES.md</a></p>
 
 <div style="height:80px"></div>
 </div>

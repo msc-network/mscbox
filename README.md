@@ -229,4 +229,10 @@ requirements.txt       pinned, verified ML stack
 
 Code: [MIT](LICENSE). Full terms — including the as-is disclaimer and the copyright/responsibility
 clauses around your training material and generated audio — in [docs/TERMS.md](docs/TERMS.md)
-(also at [mscbox.com/terms.html](https://mscbox.com/terms.html)).
+(also at [mscbox.com/terms.html](https://mscbox.com/terms.html)). Third-party licences in
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+**Important:** mscbox's code is MIT, but the default base-model weights it downloads
+(`facebook/musicgen-small` / `facebook/musicgen-medium`) are licensed **CC-BY-NC 4.0 —
+non-commercial**. Adapters you train and audio you generate are not automatically cleared for
+commercial use either; see section 6 of the terms before selling anything you make.

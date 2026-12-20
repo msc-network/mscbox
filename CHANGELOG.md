@@ -8,7 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Terms & License page: `docs/TERMS.md` + `website/terms.html` — as-is/no-support disclaimer, limitation of liability, copyright/responsibility clauses for training material and generated audio (no endorsement of infringement), user indemnity; shown in the app under Settings, on the website (linked from all footers) and in docs + README
+- Terms & License **v1.1** (`docs/TERMS.md` + `website/terms.html`): strengthened after legal review — explicit CDPA-style "does not authorise infringement" wording, no-copyright-clearance clause, statutory liability exceptions, expanded risk list, masters/compositions/performers'-rights coverage, MusicGen CC-BY-NC 4.0 commercial-use warning table, governing law (England & Wales), severability, per-release versioning of terms, company/contact section; first-run acknowledgement dialog in the app (records accepted version locally); full text also condensed under Settings
+- `THIRD_PARTY_NOTICES.md` at repo root: model licences (MusicGen small/medium CC-BY-NC 4.0, CLAP Apache-2.0), bundled `uv` attribution, dependency licences; linked from README and terms
+- `SECURITY.md`: private vulnerability reporting process + local-only/no-auth scope notes
+- Docker docs: examples now publish to `127.0.0.1` by default with a network-exposure warning (API has no auth)
 - Marketing/product website (`website/`): landing page, full REST API reference at `api.html`, deployed to GitHub Pages and served live at https://mscbox.com (custom domain verified); mscbox.net acts as a backup alias that redirects to the .com domain
 - Docker support: `Dockerfile` + docs/docker.md (GPU passthrough via `--gpus all`, state volume at `/data`)
 - GitHub Actions release pipeline: pushing a `v*` tag builds Windows/Linux/macOS installers and attaches them to the GitHub release automatically

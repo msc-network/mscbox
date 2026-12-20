@@ -1,0 +1,51 @@
+# Third-Party Notices & Licences
+
+mscbox's own source code is MIT licensed (see [LICENSE](LICENSE)). The components below are
+downloaded at runtime or bundled with the desktop installer and remain subject to **their own**
+licences. This file covers the material components; always check upstream for authoritative terms.
+
+## Models (downloaded on demand from Hugging Face)
+
+| Model | Used for | Licence | Commercial use of weights |
+|---|---|---|---|
+| `facebook/musicgen-small` | Base generation model (default) | [CC-BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) © Meta | **No — non-commercial only** |
+| `facebook/musicgen-medium` | Base generation model (optional) | [CC-BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) © Meta | **No — non-commercial only** |
+| `laion/clap-htsat-fused` | Auto-captioning (audio↔text embeddings) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | Yes, per Apache-2.0 |
+
+Note on the MusicGen weights: the CC-BY-NC licence covers the **model weights** distributed by
+Meta under their research release. Fine-tuned adapters and LoRA deltas trained with mscbox depend
+on those upstream rights, and generated audio is not automatically cleared for commercial use
+either — see section 6 of [docs/TERMS.md](docs/TERMS.md). The AudioCraft *source code* is MIT; it
+is the checkpoints that are non-commercial.
+
+## Bundled in the desktop installer
+
+| Component | Licence | Notes |
+|---|---|---|
+| `uv` (Astral) | MIT OR Apache-2.0 (dual) | Bundled as `uv.exe`/binary for one-time dependency setup; © Astral Software Inc. Upstream: https://github.com/astral-sh/uv |
+
+Bundled binaries ship with their upstream copyright and licence notices available at the URLs
+above; when redistributing modified installer builds, keep these notices with the distribution.
+
+## Python dependencies (installed by setup)
+
+| Package | Licence | Notes |
+|---|---|---|
+| PyTorch (`torch`) | BSD 3-Clause | Core tensor/deep-learning framework © Meta and contributors |
+| `torchaudio` | BSD 2-Clause | Audio I/O and processing |
+| `audiocraft` | MIT | Meta's audio library; provides the MusicGen implementation |
+| `xformers` | BSD 3-Clause | Attention kernels (pinned to 0.0.35 for audiocraft compatibility) |
+| `transformers` | Apache-2.0 | Pulls in CLAP captioning model support © Hugging Face |
+| `soundfile` / `libsndfile` | BSD-style | WAV read/write; libsndfile has its own permissive licence |
+
+Plus standard transitive dependencies (numpy, scipy, FastAPI/uvicorn, etc.), each under its own
+permissive licence. The full dependency tree can be inspected with `uv pip list` in the app's
+managed environment.
+
+## Website assets & fonts
+
+- Inter font family — SIL Open Font License 1.1
+- mscbox logo and wordmark — © Cromon Ltd
+
+*Last reviewed: December 2026 against the licences published on Hugging Face, PyPI and upstream
+repositories.*
