@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>API reference — mscbox</title>
+<meta name="description" content="Complete HTTP API reference for the mscbox local music generation service: library scanning, captioning, LoRA training, and generation endpoints.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<nav>
+  <div class="wrap nav-inner">
+    <a class="brand" href="./">
+      <img src="assets/mscbox-icon-square.svg" alt="mscbox icon" style="height:30px">
+      <img src="assets/mscbox-light.svg" alt="mscbox" style="height:22px">
+    </a>
+    <div class="nav-links">
+      <a href="./#features">Features</a>
+      <a href="api.html">API</a>
+      <a href="https://github.com/msc-network/mscbox">GitHub</a>
+      <a class="btn btn-primary btn-sm" href="https://github.com/msc-network/mscbox/releases/latest">Download</a>
+    </div>
+  </div>
+</nav>
+
+<div class="wrap docs-layout">
+
+<aside class="toc">
+  <div class="toc-title">API reference</div>
+  <a href="#intro">Introduction</a>
+  <a href="#library">Library &amp; curation</a>
+  <a href="#status">Status &amp; jobs</a>
+  <a href="#captioning">Auto-captioning</a>
+  <a href="#training">Training &amp; adapters</a>
+  <a href="#generation">Generation</a>
+  <a href="#settings">Settings &amp; files</a>
+</aside>
+
+<main>
+<h2 class="docs-h2" id="intro">Introduction</h2>
+<p class="docs-sub">Every feature of mscbox is exposed as an HTTP endpoint on a local FastAPI service. The desktop app, the web UI and this API are all the same engine — script whatever you like.</p>
+
+<div class="card">
+  <h3>Base URL</h3>
+  <p>The service binds to localhost by default:</p>
+<pre>http://127.0.0.1:8765</pre>
+  <p style="margin-top:10px">Start it with <code>mscbox serve</code> (add <code>--port</code> / <code>--host</code> to change binding — <code>--host 0.0.0.0</code> is required for Docker/remote access). All request and response bodies are JSON unless noted.</p>
+</div>
+
+<h2 class="docs-h2" id="library">Library &amp; curation</h2>
+<p class="docs-sub">Scan folders of audio, inspect the manifest, preview tracks, reset state. Your files are never moved or modified.</p>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-get">GET</span><code class="path">/api/manifest</code></div>
+  <p>Returns the full library manifest: every track with its path, duration, tags, caption and include/exclude flag.</p>
+<pre>curl http://127.0.0.1:8765/api/manifest</pre>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/api/scan</code></div>
+  <p>Recursively scan a folder and add every audio file to the manifest. Runs in the background — poll <a href="#status" style="color:inherit"><code>/api/status</code></a> for progress.</p>
+<pre>{
+  <span class="k">"folder"</span>: <span class="s">"E:/Music/my-recordings"</span>,   <span class="c">// required — folder to scan</span>
+  <span class="k">"restore_removed"</span>: <span class="n">false</span>              <span class="c">// re-add tracks previously removed</span>
+}</pre>
+<pre>curl -X POST http://127.0.0.1:8765/api/scan \
+  -H "Content-Type: application/json" \
+  -d '{"folder": "E:/Music/my-recordings"}'</pre>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/api/pick-folder</code></div>
+  <p>Opens a native folder-picker dialog (desktop contexts) and returns a short job id to poll for the chosen path. Used by the UI's “Load Folder” button.</p>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-get">GET</span><code class="path">/api/preview/{index}</code></div>
+  <p>Streams the audio file for manifest entry <code>{index}</code> — used by the library's in-browser play buttons. Returns the original file with its natural MIME type; supports range requests.</p>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/api/clear-library</code></div>
+  <p>Remove every track from the manifest for a fresh start. Files on disk are untouched.</p>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/api/clear-captions</code></div>
+  <p>Clear the caption of every track (tags are kept).</p>
+</div>
+
+<h2 class="docs-h2" id="status">Status &amp; jobs</h2>
+<p class="docs-sub">Track long-running work — scans, clip preparation, training and generations.</p>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-get">GET</span><code class="path">/api/status</code></div>
+  <p>Dataset status: library curation counts (included/excluded/captioned), clip &amp; token cache state, app version. Cheap to poll — the UI refreshes with this.</p>
+<pre>{
+  <span class="k">"version"</span>: <span class="s">"0.1.0"</span>,
+  <span class="k">"tracks_total"</span>: <span class="n">92</span>, <span class="k">"tracks_included"</span>: <span class="n">40</span>,
+  <span class="k">"clips_ready"</span>: <span class="n">118</span>, <span class="k">"scanning"</span>: <span class="s">false</span>, <span class="k">"preparing"</span>: <span class="s">true</span>
+  <span class="c">// …plus cache + job details</span>
+}</pre>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/api/prepare</code></div>
+  <p>Build training clips from included tracks: loudness-normalised, resampled, sliced into segments. Incremental — only processes what changed.</p>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-get">GET</span><code class="path">/api/active-jobs</code></div>
+  <p>Jobs still running right now. Lets a client reattach to progress after a page refresh.</p>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-get">GET</span><code class="path">/api/jobs/{job_id}</code></div>
+  <p>Status and log output of one job (scan, prepare, train or generation).</p>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/api/jobs/{job_id}/cancel</code></div>
+  <p>Ask a running job to stop as soon as it checks in. For generations this interrupts sampling immediately; for training the adapter is saved with all progress so far (a partial, resumable checkpoint).</p>
+</div>
+
+<h2 class="docs-h2" id="captioning">Auto-captioning</h2>
+<p class="docs-sub">CLAP zero-shot tagging suggests captions from the audio itself. Suggestions are editable and save into the manifest.</p>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/api/tracks/{index}/auto-caption</code></div>
+  <p>Analyse one track and write a suggested caption into the manifest. Returns the suggestion.</p>
+<pre>curl -X POST http://127.0.0.1:8765/api/tracks/3/auto-caption</pre>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/api/auto-caption-all</code></div>
+  <p>Batch-run captioning over all uncaptioned included tracks. Runs in the background; poll <code>/api/status</code>.</p>
+</div>
+
+<h2 class="docs-h2" id="training">Training &amp; adapters</h2>
+<p class="docs-sub">LoRA fine-tuning of MusicGen on your prepared clip set, plus adapter library management.</p>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/api/train</code></div>
+  <p>Start a LoRA training run. If the base model isn't downloaded yet it downloads first (surfaced in the job log). Training is cancellable via <code>/api/jobs/{id}/cancel</code>.</p>
+<pre>{
+  <span class="k">"name"</span>: <span class="s">"my-style-v2"</span>,        <span class="c">// required, 1–80 chars: letters, digits, space . - _</span>
+  <span class="k">"base_model"</span>: <span class="s">"small"</span>,        <span class="c">// "small" | "medium"</span>
+  <span class="k">"steps"</span>: <span class="n">500</span>,                 <span class="c">// 10 – 100_000   (default 500)</span>
+  <span class="k">"lr"</span>: <span class="n">0.0003</span>,                 <span class="c">// learning rate, &lt; 0.01   (default 1e-4)</span>
+  <span class="k">"rank"</span>: <span class="n">16</span>,                   <span class="c">// LoRA rank, 2 – 64       (default 8)</span>
+  <span class="k">"batch_size"</span>: <span class="n">4</span>               <span class="c">// 1 – 32                (default 4)</span>
+}</pre>
+<pre>curl -X POST http://127.0.0.1:8765/api/train \
+  -H "Content-Type: application/json" \
+  -d '{"name": "my-style-v2", "base_model": "small", "steps": 2000, "rank": 16}'</pre>
+  <p style="margin-top:10px"><strong>Tuning tips:</strong> higher rank (16–32) and more steps give the adapter a stronger influence on outputs; watch training loss in the job log — flat loss usually means lr/steps are too conservative for meaningful change.</p>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-get">GET</span><code class="path">/api/adapters</code></div>
+  <p>List the adapter library: name, steps, clip count, creation date and metadata for every trained (or partially-trained) adapter.</p>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-delete">DELETE</span><code class="path">/api/adapters/{name}</code></div>
+  <p>Delete an adapter and its weights from the library.</p>
+<pre>curl -X DELETE http://127.0.0.1:8765/api/adapters/my-style-v1</pre>
+</div>
+
+<h2 class="docs-h2" id="generation">Generation</h2>
+<p class="docs-sub">Text-prompted music generation with full control over sampling, duration and reproducibility.</p>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/api/generate</code></div>
+  <p>Start a generation job. Returns a <code>job_id</code>; poll <code>/api/jobs/{job_id}</code> for progress and the finished filename. Output filenames encode prompt slug + adapter + seed, with sidecar JSON metadata alongside.</p>
+<pre>{
+  <span class="k">"prompt"</span>: <span class="s">"warm analog pads over a slow breakbeat"</span>,  <span class="c">// required, 1–500 chars</span>
+  <span class="k">"duration_s"</span>: <span class="n">60.0</span>,          <span class="c">// 2 – 600 (up to 10 min)   (default 10)</span>
+  <span class="k">"adapter"</span>: <span class="s">"my-style-v2"</span>,    <span class="c">// null = base model</span>
+  <span class="k">"temperature"</span>: <span class="n">1.0</span>,          <span class="c">// 0.5 – 1.5               (default 1.0)</span>
+  <span class="k">"cfg_coef"</span>: <span class="n">3.0</span>,             <span class="c">// prompt adherence, 1–8   (default 3.0)</span>
+  <span class="k">"seed"</span>: <span class="n">42</span>,                  <span class="c">// null = random; reuse to regenerate similar output</span>
+  <span class="k">"base_model"</span>: <span class="s">"small"</span>,       <span class="c">// ignored when the adapter pins its own base</span>
+  <span class="k">"extend_from"</span>: <span class="s">"clip.wav"</span>   <span class="c">// continue an existing output file instead of a text prompt</span>
+}</pre>
+<pre>curl -X POST http://127.0.0.1:8765/api/generate \
+  -H "Content-Type: application/json" \
+  -d '{"prompt": "warm analog pads over a slow breakbeat", "duration_s": 60, "adapter": "my-style-v2", "seed": 42}'</pre>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-get">GET</span><code class="path">/api/generations?limit=60</code></div>
+  <p>Everything on disk in the output folder — survives restarts. Includes prompt, adapter, seed and duration read back from each sidecar JSON.</p>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-get">GET</span><code class="path">/api/history?limit=30</code></div>
+  <p>Recent finished generation jobs from the current session, newest first.</p>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-delete">DELETE</span><code class="path">/api/generations/{file_name}</code></div>
+  <p>Delete a generated wav and its sidecar metadata from disk.</p>
+<pre>curl -X DELETE "http://127.0.0.1:8765/api/generations/my-song-my-style-v2-42.wav"</pre>
+</div>
+
+<h2 class="docs-h2" id="settings">Settings &amp; files</h2>
+<p class="docs-sub">Default model selection and file access for generated audio.</p>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-get">GET</span><code class="path">/api/settings</code></div>
+  <p>Current user settings, e.g. the default base model used when generating without an adapter.</p>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-post">POST</span><code class="path">/api/settings</code></div>
+  <p>Update settings.</p>
+<pre>{ <span class="k">"base_model"</span>: <span class="s">"medium"</span> }</pre>
+</div>
+
+<div class="endpoint">
+  <div class="endpoint-head"><span class="method m-get">GET</span><code class="path">/files/{name}</code></div>
+  <p>Serve a file from the generated-output directory (used by audio players in the UI).</p>
+</div>
+
+<div class="card" style="margin-top:40px">
+  <h3>💡 Scripting mscbox</h3>
+  <p style="margin-bottom:10px">Because everything is HTTP, you can wire mscbox into your own tools — batch-caption a folder, schedule overnight training runs, or auto-generate an intro track for every release. A minimal Python example:</p>
+<pre><span class="k">import</span> requests
+
+API = <span class="s">"http://127.0.0.1:8765"</span>
+
+<span class="c"># 1. scan a folder of recordings</span>
+requests.post(<span class="s">f"{API}/api/scan"</span>, json={<span class="s">"folder"</span>: <span class="s">"E:/Music/my-recordings"</span>})
+
+<span class="c"># 2. train a style adapter (poll /api/jobs/{id} until done)</span>
+job = requests.post(<span class="s">f"{API}/api/train"</span>, json={
+    <span class="s">"name"</span>: <span class="s">"my-style"</span>, <span class="s">"steps"</span>: <span class="n">2000</span>, <span class="s">"rank"</span>: <span class="n">16</span>}).json()
+
+<span class="c"># 3. generate in that style</span>
+gen = requests.post(<span class="s">f"{API}/api/generate"</span>, json={
+    <span class="s">"prompt"</span>: <span class="s">"your prompt here"</span>, <span class="s">"adapter"</span>: <span class="s">"my-style"</span>,
+    <span class="s">"duration_s"</span>: <span class="n">60</span>}).json()
+print(<span class="s">"job:"</span>, gen[<span class="s">"job_id"</span>])</pre>
+</div>
+
+<p style="margin-top:48px;color:var(--muted);font-size:13.5px">This endpoint set mirrors <code>mscbox/service.py</code> in the source repository — if something here drifts from the code, the code wins and we'll fix the docs.</p>
+
+</main>
+</div>
+
+<footer>
+  <div class="wrap foot-inner">
+    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox — MIT © Cromon Ltd</span>
+    <span>
+      <a href="https://github.com/msc-network/mscbox">GitHub</a> ·
+      <a href="./">Home</a>
+    </span>
+  </div>
+</footer>
+
+</body>
+</html>

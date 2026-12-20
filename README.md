@@ -4,6 +4,8 @@
 
 # mscbox
 
+**[mscbox.com](https://mscbox.com)** · [API docs](website/api.html)
+
 Local music generation and fine-tuning trained on **your own recordings** — an
 LM Studio-style workflow for music: point it at your folders, tag your clips,
 train style adapters ("LoRAs"), save them as a library, and generate new music

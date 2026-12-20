@@ -1,0 +1,35 @@
+# Deploy the marketing/docs site in website/ to GitHub Pages.
+# One-time setup: repo Settings -> Pages -> Source = "GitHub Actions".
+# The CNAME file pins the custom domain (mscbox.com); point DNS at it per
+# https://docs.github.com/en/pages/configuring-a-custom-domain-for-your-github-pages-site
+
+name: deploy website
+
+on:
+  push:
+    branches: [main]
+    paths: ["website/**"]
+  workflow_dispatch:
+
+permissions:
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: website
+      - id: deployment
+        uses: actions/deploy-pages@v4

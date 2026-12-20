@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>mscbox — AI music generation built around your influence</title>
+<meta name="description" content="Local music generation and fine-tuning trained on your own recordings. An LM Studio-style workflow for AI music: load your library, caption it, train a style adapter, generate in your voice. Open source, private, offline.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<meta property="og:title" content="mscbox — AI music generation built around your influence">
+<meta property="og:description" content="Train on your own recordings, generate in your style. Local-first, open source, LM Studio for music.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://mscbox.com">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<nav>
+  <div class="wrap nav-inner">
+    <a class="brand" href="./">
+      <img src="assets/mscbox-icon-square.svg" alt="mscbox icon" style="height:30px">
+      <img src="assets/mscbox-light.svg" alt="mscbox" style="height:22px">
+    </a>
+    <div class="nav-links">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="api.html">API</a>
+      <a href="https://github.com/msc-network/mscbox">GitHub</a>
+      <a class="btn btn-primary btn-sm" href="https://github.com/msc-network/mscbox/releases/latest">Download</a>
+    </div>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <h1>AI music generation<br>built around <span class="accent">your influence</span></h1>
+    <p class="sub">mscbox trains AI music models on <strong>your own recordings</strong> — then generates new music in your voice. Load a library, caption it, fine-tune a style adapter, and create. All locally, all private.</p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="https://github.com/msc-network/mscbox/releases/latest">⬇ Download for your platform</a>
+      <a class="btn btn-ghost" href="https://github.com/msc-network/mscbox">View on GitHub</a>
+    </div>
+    <p class="note">Free &amp; open source (MIT) · Windows, Linux, macOS · No account, no cloud, no telemetry</p>
+
+    <div class="waveform" aria-hidden="true">
+      <span style="height:18px;animation-delay:0s"></span><span style="height:34px;animation-delay:.1s"></span><span style="height:52px;animation-delay:.2s"></span><span style="height:28px;animation-delay:.3s"></span><span style="height:60px;animation-delay:.15s"></span><span style="height:40px;animation-delay:.25s"></span><span style="height:22px;animation-delay:.35s"></span><span style="height:48px;animation-delay:.05s"></span><span style="height:64px;animation-delay:.2s"></span><span style="height:30px;animation-delay:.3s"></span><span style="height:44px;animation-delay:.1s"></span><span style="height:20px;animation-delay:.25s"></span><span style="height:56px;animation-delay:.15s"></span><span style="height:36px;animation-delay:.35s"></span><span style="height:24px;animation-delay:.05s"></span><span style="height:48px;animation-delay:.2s"></span><span style="height:62px;animation-delay:.3s"></span><span style="height:32px;animation-delay:.1s"></span><span style="height:26px;animation-delay:.25s"></span><span style="height:42px;animation-delay:.15s"></span>
+    </div>
+  </div>
+</header>
+
+<section id="how">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">How it works</span>
+      <h2>From hard drives to new tracks in four steps</h2>
+      <p>No data science degree required. mscbox handles the models, the pipelines and the GPU — you bring the music.</p>
+    </div>
+    <div class="steps">
+      <div class="step"><h3>Load your library</h3><p>Point mscbox at a folder of your recordings — it scans recursively, previews tracks in-browser, and never moves or duplicates your files.</p></div>
+      <div class="step"><h3>Caption &amp; curate</h3><p>Describe each track (or let one-click auto-captioning suggest it). Pick what to include. Captions are how the model learns what your music sounds like.</p></div>
+      <div class="step"><h3>Train a style adapter</h3><p>Fine-tune MusicGen on your clips with LoRA — small, swappable adapters you can name, keep and stop mid-run without losing progress.</p></div>
+      <div class="step"><h3>Generate in your style</h3><p>Type a prompt, pick an adapter, set seed &amp; temperature, and generate up to 10 minutes — or extend any clip into something longer.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="features" style="background:var(--bg-soft)">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Features</span>
+      <h2>A complete local music-gen workbench</h2>
+    </div>
+    <div class="grid cols-3">
+      <div class="card"><h3><span class="emoji">🗂️</span> Library curation</h3><p>Recursive folder scanning, in-browser audio previews, per-track include/exclude, tags and captions — your files stay exactly where they are.</p></div>
+      <div class="card"><h3><span class="emoji">✨</span> Auto-captioning</h3><p>CLAP zero-shot tagging suggests a caption for every track. Edit anything; suggestions save straight into the manifest and stay fully under your control.</p></div>
+      <div class="card"><h3><span class="emoji">🎛️</span> LoRA fine-tuning</h3><p>Train on MusicGen small or medium with adjustable steps, learning rate, rank and batch size. Stop training gracefully — the partial adapter keeps all progress.</p></div>
+      <div class="card"><h3><span class="emoji">🎚️</span> Deep generation control</h3><p>Prompt helpers, temperature, CFG adherence, reproducible seeds, durations up to 10 minutes, and audio continuation ("extend") on any output.</p></div>
+      <div class="card"><h3><span class="emoji">🧾</span> Metadata everywhere</h3><p>Filenames encode prompt + adapter + seed. Every clip ships sidecar JSON — save/load full generation settings, and rebuild any result later.</p></div>
+      <div class="card"><h3><span class="emoji">🖥️</span> Desktop or server</h3><p>A Tauri desktop app with zero-prerequisite first run, a local web server mode, and Docker support. Same engine everywhere.</p></div>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap">
+    <div class="band">
+      <h2>Your music never leaves your machine 🔒</h2>
+      <p>No uploads, no accounts, no usage data. Models run on your GPU (NVIDIA via CUDA, Apple Silicon via MPS) or fall back to CPU. Once installed and models are downloaded, mscbox works fully offline.</p>
+    </div>
+  </div>
+</section>
+
+<section id="download" style="padding-top:0">
+  <div class="wrap">
+    <div class="section-head">
+      <span class="eyebrow">Download</span>
+      <h2>Get mscbox 0.1.0</h2>
+      <p>Installers are built automatically for every release. On first start the app downloads its Python runtime and ML stack once (several GB) — then it's offline forever.</p>
+    </div>
+    <div class="dl-grid">
+      <div class="card dl-card">
+        <div class="os">🪟</div><h3>Windows</h3>
+        <p>Windows 10/11 x64. NSIS installer — no prerequisites needed.</p>
+        <a class="btn btn-primary" href="https://github.com/msc-network/mscbox/releases/latest">Download .exe</a>
+      </div>
+      <div class="card dl-card">
+        <div class="os">🐧</div><h3>Linux</h3>
+        <p>x86_64. Debian/Ubuntu package or portable AppImage.</p>
+        <a class="btn btn-primary" href="https://github.com/msc-network/mscbox/releases/latest">Download .deb / .AppImage</a>
+      </div>
+      <div class="card dl-card">
+        <div class="os">🍎</div><h3>macOS</h3>
+        <p>Universal coverage — Apple Silicon and Intel disk images.</p>
+        <a class="btn btn-primary" href="https://github.com/msc-network/mscbox/releases/latest">Download .dmg</a>
+      </div>
+    </div>
+    <div style="margin-top:40px" class="card">
+      <h3>Requirements</h3>
+      <table>
+        <tr><th>Component</th><th>Minimum</th><th>Recommended</th></tr>
+        <tr><td>OS</td><td>Windows / Linux / macOS</td><td>—</td></tr>
+        <tr><td>GPU</td><td>None (slow)</td><td>NVIDIA, 8&nbsp;GB+ VRAM — tested on RTX 4090; Apple Silicon via MPS</td></tr>
+        <tr><td>Disk</td><td colspan="2">~15 GB for the ML environment + model weights</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:0">
+  <div class="wrap">
+    <div class="band" style="text-align:left;display:flex;justify-content:space-between;align-items:center;gap:24px;flex-wrap:wrap">
+      <div>
+        <h2 style="margin-bottom:6px">Everything is an API</h2>
+        <p style="margin:0">The desktop app wraps a local FastAPI service — every feature (scan, caption, train, generate) is a documented HTTP endpoint you can script against.</p>
+      </div>
+      <a class="btn btn-ghost" href="api.html">Read the API docs →</a>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap foot-inner">
+    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox — MIT © Cromon Ltd</span>
+    <span>
+      <a href="https://github.com/msc-network/mscbox">GitHub</a> ·
+      <a href="https://github.com/msc-network/mscbox/blob/main/CHANGELOG.md">Changelog</a> ·
+      <a href="api.html">API</a>
+    </span>
+  </div>
+</footer>
+
+</body>
+</html>
