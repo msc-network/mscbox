@@ -25,8 +25,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="$GITHUB_REF_NAME"
-          if ! gh release view "$tag" >/dev/null 2>&1; then
-            gh release create "$tag" \
+          repo="$GITHUB_REPOSITORY"
+          if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
+            gh release create "$tag" -R "$repo" \
               --title "mscbox ${tag#v}" \
               --notes "See [CHANGELOG.md](https://github.com/msc-network/mscbox/blob/main/CHANGELOG.md) for details. The Windows installer needs no prerequisites; on first start mscbox downloads its Python runtime and ML stack once, then works offline."
           fi
@@ -112,4 +113,4 @@ jobs:
             macos*)   assets=("$base"/release/bundle/dmg/*.dmg) ;;
           esac
           echo "Uploading: ${assets[*]}"
-          gh release upload "${GITHUB_REF_NAME}" "${assets[@]}" --clobber
+          gh release upload "${GITHUB_REF_NAME}" -R "$GITHUB_REPOSITORY" "${assets[@]}" --clobber
