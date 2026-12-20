@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="branding/mscbox-app-assets-v2/wordmarks/mscbox-light-640.png" alt="mscbox" width="380">
+</p>
+
 # mscbox
 
 Local music generation and fine-tuning trained on **your own recordings** — an
