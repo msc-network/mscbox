@@ -19,12 +19,14 @@ import urllib.request
 import uuid
 from pathlib import Path
 
+from typing import Literal
+
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from . import paths
+from . import acestep, paths
 
 UI_DIR = Path(__file__).parent / "ui"
 
@@ -44,10 +46,16 @@ class GenerateRequest(BaseModel):
     duration_s: float = Field(default=10.0, ge=2.0, le=600.0)  # up to 10 minutes
     adapter: str | None = None  # name from the adapter library; null = base model
     temperature: float = Field(default=1.0, ge=0.5, le=1.5)
-    cfg_coef: float = Field(default=3.0, ge=1.0, le=8.0)  # prompt adherence
+    cfg_coef: float = Field(default=3.0, ge=1.0, le=8.0)  # prompt adherence / guidance
     seed: int | None = Field(default=None, ge=0)  # null = random; reuse a seed to regenerate similar output
     base_model: str | None = None  # "small"/"medium" — ignored when an adapter pins its own base
     extend_from: str | None = None  # filename in the output dir to continue from (audio continuation)
+    # --- alternative engine (ACE-Step 1.5); MusicGen ignores these ---
+    engine: Literal["musicgen", "acestep"] = "musicgen"
+    steps: int | None = Field(default=None, ge=1, le=100)  # ACE-Step inference steps (turbo: ~8)
+    bpm: int | None = Field(default=None, ge=20, le=300)  # ACE-Step tempo hint
+    key: str | None = Field(default=None, max_length=30)  # ACE-Step key/scale, e.g. "C major"
+    lyrics: str | None = Field(default=None, max_length=2000)  # ACE-Step lyrics
 
 
 class TrainRequest(BaseModel):
@@ -73,6 +81,11 @@ class SettingsUpdate(BaseModel):
     caption_engine: str | None = None  # "clap" (default) or "moss"
     model_dir: str | None = None  # optional models-folder override (empty clears)
     hf_token: str | None = None  # optional Hugging Face token (empty clears); stored locally only
+    acestep_dir: str | None = None  # optional ACE-Step engine folder override (empty clears)
+
+
+class AceStepServerRequest(BaseModel):
+    action: Literal["start", "stop"]
 
 
 class HfDownloadRequest(BaseModel):
@@ -96,14 +109,15 @@ def create_app(manifest_path: str | Path | None = None,
              "train_busy": False, "prep_busy": False, "cap_busy": False,
              "settings": {"base_model": "small", "caption_engine": "clap",
                           "model_dir": "", "hf_token": "",
-                          "hf_downloads": []}}
+                          "hf_downloads": [], "acestep_dir": ""},
+             "acestep_proc": None}
     try:
         if settings_path.exists():
             loaded = json.loads(settings_path.read_text(encoding="utf-8"))
             state["settings"].update({k: v for k, v in loaded.items()
                                       if k in ("base_model", "caption_engine",
                                                "model_dir", "hf_token",
-                                               "hf_downloads")})
+                                               "hf_downloads", "acestep_dir")})
         if not isinstance(state["settings"].get("hf_downloads"), list):
             state["settings"]["hf_downloads"] = []
     except (OSError, json.JSONDecodeError):
@@ -716,7 +730,133 @@ def create_app(manifest_path: str | Path | None = None,
         s = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
         return s[:maxlen].rstrip("-") or "generation"
 
+    # ---- generation via the ACE-Step engine (alternative to MusicGen) ---------
+    def _run_acestep_job(job_id: str, req: GenerateRequest):
+        cancel_ev: threading.Event = state["cancel_events"][job_id]
+        try:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="generating", log=[],
+                                             engine="acestep", adapter=None)
+            st = acestep.status(state["settings"], state.get("acestep_proc"))
+            if not st["installed"]:
+                raise acestep.AceStepError(
+                    "ACE-Step engine is not installed — open Settings → Engines "
+                    "and install it first")
+            root = acestep.engine_dir(state["settings"])
+
+            def job_log(msg: str):
+                with jobs_lock:
+                    lg = list(state["jobs"][job_id].get("log") or [])
+                    lg.append(msg)
+                    state["jobs"][job_id]["log"] = lg[-20:]
+
+            if not st["server_running"]:
+                job_log("starting ACE-Step server (first model load can take a minute)…")
+                state["acestep_proc"] = acestep.start_server(root, log=job_log)
+            port = acestep.API_PORT
+
+            used_seed = (req.seed if req.seed is not None
+                         else int.from_bytes(uuid.uuid4().bytes[:4], "big"))
+            with jobs_lock:
+                state["jobs"][job_id]["seed"] = used_seed
+
+            payload: dict = {
+                "prompt": req.prompt,
+                "audio_duration": int(max(10.0, min(req.duration_s, 600.0))),
+                "inference_steps": req.steps or 8,
+                "guidance_scale": req.cfg_coef,
+                "audio_format": "wav",
+            }
+            if req.seed is not None:
+                payload["use_random_seed"] = False
+                payload["seed"] = req.seed
+            else:
+                payload["use_random_seed"] = True
+            if req.bpm:
+                payload["bpm"] = int(req.bpm)
+            if req.key:
+                payload["key_scale"] = req.key.strip()
+            if req.lyrics:
+                payload["lyrics"] = req.lyrics
+
+            job_log("submitting generation task to ACE-Step…")
+            task_id = acestep.release_task(port, payload)
+            t0 = time.time()
+            result = None
+            while time.time() - t0 < 1800:  # 30-minute hard stop
+                if cancel_ev.is_set():
+                    raise JobCancelled()
+                qr = acestep.query_result(port, task_id)
+                if qr:
+                    qs = qr.get("status")
+                    if qs == 1:  # succeeded
+                        result = qr
+                        break
+                    if qs == 2:  # failed
+                        raise acestep.AceStepError(
+                            "ACE-Step reported a generation failure — check the "
+                            "prompt/lyrics and try again")
+                    job_log(f"generating… ({int(time.time() - t0)}s)")
+                time.sleep(2.0)
+            if result is None:
+                raise acestep.AceStepError(
+                    "ACE-Step did not finish within 30 minutes — stop the job "
+                    "and try a shorter duration")
+            raw = result.get("result")
+            try:
+                items = json.loads(raw) if isinstance(raw, str) else (raw or [])
+            except json.JSONDecodeError:
+                items = []
+            if not items:
+                raise acestep.AceStepError("ACE-Step returned no audio")
+            item = items[0]
+            metas = item.get("metas") or {}
+            # seed_value is a comma-separated string; use its first entry
+            seed_str = str(item.get("seed_value") or used_seed).split(",")[0].strip()
+            server_seed = int(seed_str) if seed_str.isdigit() else used_seed
+            name = f"{_slugify(req.prompt)}-acestep-s{server_seed}.wav"
+            stem, n = Path(name).with_suffix(""), 2
+            while (output_dir / name).exists():
+                name = f"{stem}-{n}.wav"
+                n += 1
+            out_path = output_dir / name
+            job_log("downloading audio…")
+            acestep.download_audio(port, item["file"], out_path)
+
+            meta = {
+                "prompt": req.prompt, "adapter": None, "engine": "ace-step",
+                "duration_s": round(float(metas.get("duration") or req.duration_s)),
+                "cfg_coef": req.cfg_coef, "steps": payload["inference_steps"],
+                "bpm": req.bpm, "key": req.key, "lyrics": req.lyrics,
+                "seed": server_seed, "file_name": name,
+                "elapsed_s": round(time.time() - t0, 1),
+                "created_at": time.time(),
+            }
+            try:
+                (output_dir / f"{out_path.stem}.json").write_text(
+                    json.dumps(meta, indent=2), encoding="utf-8")
+            except OSError:
+                pass
+            with jobs_lock:
+                state["jobs"][job_id].update(
+                    status="done", wav_url=f"/files/{out_path.name}",
+                    file_name=name, engine="acestep",
+                    elapsed_s=meta["elapsed_s"], finished_at=time.time(),
+                    duration_s=meta["duration_s"])
+            state["cancel_events"].pop(job_id, None)
+        except JobCancelled:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="cancelled")
+            state["cancel_events"].pop(job_id, None)
+        except Exception as e:
+            state["cancel_events"].pop(job_id, None)
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+
     def _run_job(job_id: str, req: GenerateRequest):
+        if req.engine == "acestep":
+            _run_acestep_job(job_id, req)
+            return
         try:
             with jobs_lock:
                 state["jobs"][job_id]["status"] = "generating"
@@ -858,7 +998,9 @@ def create_app(manifest_path: str | Path | None = None,
         job_id = uuid.uuid4().hex[:8]
         with jobs_lock:
             state["jobs"][job_id] = {"status": "queued", "prompt": req.prompt,
-                                     "adapter": req.adapter, "log": []}
+                                     "adapter": None if req.engine == "acestep"
+                                     else req.adapter,
+                                     "engine": req.engine, "log": []}
         state["cancel_events"][job_id] = threading.Event()
         threading.Thread(target=_run_job, args=(job_id, req), daemon=True).start()
         return {"job_id": job_id}
@@ -1055,7 +1197,7 @@ def create_app(manifest_path: str | Path | None = None,
             active = [j for j in state["jobs"].values()
                       if j.get("status") in ("queued", "picking", "preparing",
                                              "training", "generating", "captioning",
-                                             "downloading")]
+                                             "downloading", "installing")]
             if active:
                 raise HTTPException(
                     409, "A job is still running — stop or wait before moving models")
@@ -1065,6 +1207,73 @@ def create_app(manifest_path: str | Path | None = None,
         threading.Thread(target=_run_move_models, args=(job_id, target),
                          daemon=True).start()
         return {"job_id": job_id}
+
+    # ---- API: ACE-Step engine (alternative generation engine) -----------------
+    @app.get("/api/engines/acestep/status")
+    def acestep_status():
+        return acestep.status(state["settings"], state.get("acestep_proc"))
+
+    def _run_acestep_install(job_id: str):
+        def log(msg: str):
+            with jobs_lock:
+                job = state["jobs"].get(job_id)
+                if job is None:
+                    return
+                lg = list(job.get("log") or [])
+                lg.append(msg)
+                job["log"] = lg[-20:]
+        try:
+            root = acestep.engine_dir(state["settings"])
+            acestep.install(root, log)
+            with jobs_lock:
+                state["jobs"][job_id].update(status="done")
+        except Exception as e:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+        finally:
+            with jobs_lock:
+                state["cancel_events"].pop(job_id, None)
+
+    @app.post("/api/engines/acestep/install")
+    def acestep_install():
+        st = acestep.status(state["settings"], state.get("acestep_proc"))
+        if st["installed"] and st["models_downloaded"]:
+            raise HTTPException(409, "ACE-Step engine is already installed")
+        with jobs_lock:
+            active = [j for j in state["jobs"].values()
+                      if j.get("kind") == "acestep-install"
+                      and j.get("status") not in ("done", "error", "cancelled")]
+            if active:
+                raise HTTPException(409, "An ACE-Step install is already running")
+            job_id = uuid.uuid4().hex[:8]
+            state["jobs"][job_id] = {"status": "installing",
+                                     "kind": "acestep-install", "log": []}
+            state["cancel_events"][job_id] = threading.Event()
+        threading.Thread(target=_run_acestep_install, args=(job_id,),
+                         daemon=True).start()
+        return {"job_id": job_id}
+
+    @app.post("/api/engines/acestep/server")
+    def acestep_server(req: AceStepServerRequest):
+        st = acestep.status(state["settings"], state.get("acestep_proc"))
+        if req.action == "start":
+            if not st["installed"]:
+                raise HTTPException(409, "ACE-Step engine is not installed yet")
+            if st["server_running"]:
+                return st
+            try:
+                state["acestep_proc"] = acestep.start_server(
+                    acestep.engine_dir(state["settings"]))
+            except acestep.AceStepError as e:
+                raise HTTPException(500, str(e))
+            return acestep.status(state["settings"], state.get("acestep_proc"))
+        acestep.stop_server(state.get("acestep_proc"))
+        state["acestep_proc"] = None
+        return acestep.status(state["settings"], None)
+
+    @app.on_event("shutdown")
+    def _stop_acestep_on_shutdown():
+        acestep.stop_server(state.get("acestep_proc"))
 
     # ---- API: Hugging Face search + download --------------------------------
     HF_MODEL_ID_RE = re.compile(r"^[\w.\-]{1,96}/[\w.\-]{1,96}$")
@@ -1216,6 +1425,9 @@ def create_app(manifest_path: str | Path | None = None,
             state["settings"]["model_dir"] = upd.model_dir.strip()
         if upd.hf_token is not None:
             state["settings"]["hf_token"] = upd.hf_token.strip()
+        if upd.acestep_dir is not None:
+            state["settings"]["acestep_dir"] = upd.acestep_dir.strip()
+            state["acestep_proc"] = None  # folder may have moved; restart on demand
         settings_path.write_text(json.dumps(state["settings"], indent=2), encoding="utf-8")
         return dict(state["settings"])
 
@@ -1314,7 +1526,8 @@ def create_app(manifest_path: str | Path | None = None,
     def active_jobs():
         """Jobs still running — lets the UI reattach after a page refresh."""
         active = {"queued", "picking", "preparing", "tokenizing",
-                  "captions", "training", "scanning", "downloading", "moving"}
+                  "captions", "training", "scanning", "downloading", "moving",
+                  "installing"}
         with jobs_lock:
             return {"jobs": [
                 {"job_id": jid,

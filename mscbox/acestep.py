@@ -1,0 +1,249 @@
+"""ACE-Step 1.5 engine integration.
+
+mscbox can manage a local ACE-Step install so its generation engine becomes a
+plug-in alternative to MusicGen:
+
+* clone ``ACE-Music/ACE-Step-1.5`` into the engine folder (default
+  ``<mscbox home>/acestep``, overridable via the ``acestep_dir`` setting)
+* create a dedicated venv with ``uv sync`` — ACE-Step pins an older
+  transformers/diffusers than mscbox itself, so a separate environment is
+  the only clean way to run both side by side
+* download the default checkpoints (turbo DiT + 5 Hz LM) with
+  ``acestep-download``
+* run the bundled API server as a hidden background process on localhost —
+  the HTTP layer is invisible plumbing that keeps the two environments apart
+
+Everything here degrades gracefully: callers check ``status()`` first and
+surface human-readable messages from the returned strings.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import urllib.request
+from pathlib import Path
+from typing import Callable
+
+REPO_URL = "https://github.com/ACE-Music/ACE-Step-1.5.git"
+API_PORT = 8001
+IS_WIN = sys.platform == "win32"
+
+
+class AceStepError(RuntimeError):
+    """User-presentable engine problem (not installed, server failed, …)."""
+
+
+# ---- paths -------------------------------------------------------------------
+
+def engine_dir(settings: dict | None = None) -> Path:
+    """Repo root of the ACE-Step install (settings ``acestep_dir`` or default)."""
+    d = (settings or {}).get("acestep_dir")
+    if d:
+        return Path(str(d)).expanduser()
+    from . import paths
+    return paths.home(create=False) / "acestep"
+
+
+def _venv_bin(name: str) -> str:
+    return f"{name}.exe" if IS_WIN else name
+
+
+def venv_exe(root: Path, name: str) -> Path:
+    """Path to an executable inside the engine venv (acestep-api, acestep-download…)."""
+    scripts = root / ".venv" / ("Scripts" if IS_WIN else "bin")
+    return scripts / _venv_bin(name)
+
+
+def checkpoints_dir(root: Path) -> Path:
+    return root / "checkpoints"
+
+
+def _has_model(root: Path, name: str) -> bool:
+    """True if a checkpoint folder exists and is non-empty. `name` may be a
+    plain folder name or a glob prefix (e.g. ``acestep-5Hz-lm-*`` covers the
+    0.6B/1.7B/4B language-model variants)."""
+    base = checkpoints_dir(root)
+    if not base.is_dir():
+        return False
+    if "*" in name:
+        return any(d.is_dir() and any(d.iterdir())
+                   for d in base.glob(name))
+    d = base / name
+    return d.is_dir() and any(d.iterdir())
+
+
+# ---- status ------------------------------------------------------------------
+
+def status(settings: dict | None = None, proc: subprocess.Popen | None = None) -> dict:
+    root = engine_dir(settings)
+    installed = venv_exe(root, "acestep-api").exists() and (root / "acestep").is_dir()
+    models = (_has_model(root, "acestep-v15-turbo")
+              and _has_model(root, "acestep-5Hz-lm-*"))
+    running = proc is not None and proc.poll() is None
+    if not running and installed:
+        running = health(API_PORT) is not None  # server may outlive this process
+    return {
+        "dir": str(root),
+        "installed": installed,
+        "models_downloaded": models,
+        "server_running": bool(running),
+        "port": API_PORT,
+    }
+
+
+# ---- install -------------------------------------------------------------------
+
+def _uv() -> str:
+    uv = shutil.which("uv")
+    if uv:
+        return uv
+    # common user-level install locations (desktop bootstrap puts it on PATH,
+    # but a plain contributor shell may not have reloaded it)
+    for cand in (Path.home() / ".local" / "bin" / ("uv.exe" if IS_WIN else "uv"),
+                 Path.home() / ".cargo" / "bin" / ("uv.exe" if IS_WIN else "uv")):
+        if cand.exists():
+            return str(cand)
+    raise AceStepError(
+        "uv is required to set up the ACE-Step engine — install it from "
+        "https://docs.astral.sh/uv/ and restart mscbox")
+
+
+def _run(cmd: list[str], cwd: Path, log: Callable[[str], None],
+         tail_only: bool = False) -> int:
+    """Run a command, streaming output lines into ``log`` (throttled to the
+    last line for chatty installers). Returns the exit code."""
+    creationflags = 0x08000000 if IS_WIN else 0  # CREATE_NO_WINDOW
+    proc = subprocess.Popen(
+        cmd, cwd=str(cwd), stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, encoding="utf-8", errors="replace",
+        creationflags=creationflags)
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        line = line.rstrip()
+        if line:
+            log(line if not tail_only else line[-200:])
+    return proc.wait()
+
+
+def install(root: Path, log: Callable[[str], None]) -> None:
+    """Clone (if needed), sync dependencies and download default checkpoints."""
+    if not shutil.which("git"):
+        raise AceStepError("git is required — install it and restart mscbox")
+    root.mkdir(parents=True, exist_ok=True)
+    if not (root / "acestep").is_dir():
+        log(f"cloning ACE-Step 1.5 into {root} …")
+        rc = _run(["git", "clone", "--depth", "1", REPO_URL, str(root)],
+                  root.parent, log)
+        if rc != 0:
+            raise AceStepError(f"git clone failed (exit {rc})")
+    log("installing ACE-Step dependencies (this downloads PyTorch — several GB)…")
+    rc = _run([_uv(), "sync"], root, log, tail_only=True)
+    if rc != 0:
+        raise AceStepError(f"uv sync failed (exit {rc})")
+    if not _has_model(root, "acestep-v15-turbo"):
+        log("downloading ACE-Step checkpoints (~9 GB: turbo model + language model)…")
+        rc = _run([str(venv_exe(root, "acestep-download")), "--dir",
+                   str(checkpoints_dir(root))], root, log, tail_only=True)
+        if rc != 0:
+            raise AceStepError(f"checkpoint download failed (exit {rc})")
+    log("ACE-Step engine ready ✓")
+
+
+# ---- server --------------------------------------------------------------------
+
+def health(port: int = API_PORT, timeout: float = 2.0) -> dict | None:
+    try:
+        with urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/health", timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
+def start_server(root: Path, port: int = API_PORT,
+                 log: Callable[[str], None] = lambda _: None) -> subprocess.Popen:
+    """Launch the ACE-Step API server hidden; wait until /health answers."""
+    if health(port) is not None:
+        return None  # already running (e.g. an earlier install or manual start)
+    exe = venv_exe(root, "acestep-api")
+    if not exe.exists():
+        raise AceStepError("ACE-Step engine is not installed — see Settings → Engines")
+    env = dict(os.environ)
+    env["ACESTEP_API_PORT"] = str(port)
+    env.setdefault("ACESTEP_API_HOST", "127.0.0.1")
+    creationflags = 0x08000000 if IS_WIN else 0
+    proc = subprocess.Popen(
+        [str(exe)], cwd=str(root), env=env, creationflags=creationflags,
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    log("starting ACE-Step server (first load can take a minute)…")
+    deadline = time.time() + 300
+    while time.time() < deadline:
+        if proc.poll() is not None:
+            raise AceStepError(
+                f"ACE-Step server exited early (code {proc.returncode}) — "
+                "check that a GPU is free, then try again")
+        if health(port) is not None:
+            return proc
+        time.sleep(2.0)
+    proc.terminate()
+    raise AceStepError("ACE-Step server did not become healthy within 5 minutes")
+
+
+def stop_server(proc: subprocess.Popen | None) -> None:
+    if proc is None or proc.poll() is not None:
+        return
+    proc.terminate()
+    try:
+        proc.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+
+
+# ---- generation API ------------------------------------------------------------
+
+def _post_json(port: int, path: str, payload: dict, timeout: float = 30.0) -> dict:
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        body = json.loads(r.read().decode("utf-8"))
+    if body.get("code") != 200:
+        raise AceStepError(str(body.get("error") or f"ACE-Step {path} → {body.get('code')}"))
+    return body.get("data") or {}
+
+
+def release_task(port: int, payload: dict) -> str:
+    data = _post_json(port, "/release_task", payload)
+    task_id = data.get("task_id")
+    if not task_id:
+        raise AceStepError("ACE-Step did not return a task id")
+    return str(task_id)
+
+
+def query_result(port: int, task_id: str) -> dict | None:
+    data = _post_json(port, "/query_result", {"task_id_list": [task_id]})
+    items = data if isinstance(data, list) else [data]
+    return items[0] if items else None
+
+
+def download_audio(port: int, url_path: str, dest: Path) -> None:
+    """Fetch a generated file through /v1/audio and save it under ``dest``.
+
+    ACE-Step returns ``file`` already as a ``/v1/audio?path=…`` URL; a bare
+    filesystem path is quoted into that endpoint as a fallback."""
+    if url_path.startswith("http"):
+        full = url_path
+    elif url_path.startswith("/"):
+        full = f"http://127.0.0.1:{port}{url_path}"
+    else:
+        from urllib.parse import quote
+        full = f"http://127.0.0.1:{port}/v1/audio?path={quote(url_path, safe='')}"
+    with urllib.request.urlopen(full, timeout=120) as r, open(dest, "wb") as f:
+        shutil.copyfileobj(r, f)

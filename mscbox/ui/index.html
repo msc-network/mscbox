@@ -133,21 +133,42 @@
       <textarea id="prompt" rows="3" placeholder="e.g. dusty analog synthwave, slow arpeggios, tape hiss"></textarea>
       <div id="prompt-chips" class="chips" title="Click a phrase to add it to the prompt (built from your library captions &amp; tags)"></div>
       <div class="gen-controls">
+        <label>Engine
+          <select id="engine-select" title="MusicGen uses your trained adapters; ACE-Step 1.5 is a separate generation engine (install it under Settings → Engines)">
+            <option value="musicgen">MusicGen (adapters)</option>
+            <option value="acestep">ACE-Step 1.5</option>
+          </select>
+        </label>
         <label>Adapter
           <select id="adapter-select"><option value="">Base model</option></select>
+        </label>
+      </div>
+      <div id="acestep-only" class="gen-controls" hidden>
+        <label>Inference steps <span id="steps-label">8</span>
+          <button type="button" class="info" aria-label="What do inference steps do?" data-pop="pop-steps">
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="7.2" y="7" width="1.6" height="4.6" rx="0.8" fill="currentColor"/><circle cx="8" cy="4.7" r="1.1" fill="currentColor"/></svg>
+          </button>
+          <div id="pop-steps" class="info-pop" hidden>How many refinement passes ACE-Step makes.<br><b>Turbo model:</b> 8 is the sweet spot (1–20 recommended). Higher adds detail but slows things down for little gain.<br><b>Base model:</b> 32–64 recommended.</div>
+          <input id="ace-steps" type="range" min="1" max="50" step="1" value="8">
+        </label>
+        <label>BPM
+          <input id="ace-bpm" type="number" min="20" max="300" placeholder="auto" title="Optional tempo hint, e.g. 90">
+        </label>
+        <label>Key
+          <input id="ace-key" type="text" maxlength="30" placeholder="e.g. C major" title="Optional key/scale hint">
         </label>
       </div>
       <details class="advanced">
         <summary>Advanced sampling</summary>
         <div class="adv-grid">
-          <label>Temperature <span id="temp-label">1.00</span>
+          <label id="temp-row">Temperature <span id="temp-label">1.00</span>
             <button type="button" class="info" aria-label="What does temperature do?" data-pop="pop-temp">
               <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="7.2" y="7" width="1.6" height="4.6" rx="0.8" fill="currentColor"/><circle cx="8" cy="4.7" r="1.1" fill="currentColor"/></svg>
             </button>
             <div id="pop-temp" class="info-pop" hidden>How random each sampled note is.<br><b>Low (0.6–0.8):</b> safer, more consistent output that sticks close to your training material — good for extending a clip you already like.<br><b>High (1.2–1.5):</b> more varied and experimental, but can drift off-style or wander.</div>
             <input id="temperature" type="range" min="0.5" max="1.5" step="0.05" value="1">
           </label>
-          <label>Prompt adherence (CFG) <span id="cfg-label">3.0</span>
+          <label><span id="cfg-name">Prompt adherence (CFG)</span> <span id="cfg-label">3.0</span>
             <button type="button" class="info" aria-label="What does prompt adherence do?" data-pop="pop-cfg">
               <svg width="14" height="16" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="7.2" y="7" width="1.6" height="4.6" rx="0.8" fill="currentColor"/><circle cx="8" cy="4.7" r="1.1" fill="currentColor"/></svg>
             </button>
@@ -196,6 +217,7 @@
         <nav class="settings-nav">
           <a href="#settings-models">Model settings</a>
           <a href="#settings-downloads">Downloaded models</a>
+          <a href="#settings-engines">Engines</a>
           <a href="#settings-discover">Discover models</a>
           <a href="#settings-terms">Terms &amp; License</a>
         </nav>
@@ -238,6 +260,26 @@
             <thead><tr><th>Model</th><th class="col-size">Size</th><th class="col-status">Status</th><th class="col-act"></th></tr></thead>
             <tbody id="models-body"></tbody>
           </table>
+        </section>
+
+        <section id="settings-engines" class="settings-group">
+          <h3>Engines</h3>
+          <p class="muted small">mscbox can generate with <b>ACE-Step 1.5</b> alongside MusicGen. It runs in its own managed environment (a separate Python install keeps the two stacks from clashing) and appears as an Engine choice on the Generate page. Budget roughly 4 GB for the environment plus ~9 GB for the default model checkpoints.</p>
+          <div class="settings-folder-row">
+            <label for="set-acestep-dir">Engine folder</label>
+            <input id="set-acestep-dir" class="settings-input" placeholder="Default: mscbox home / acestep" spellcheck="false">
+            <button id="btn-pick-acestep-dir" class="settings-btn" type="button">Browse…</button>
+            <button id="btn-save-acestep-dir" class="settings-btn primary" type="button">Save</button>
+          </div>
+          <p class="muted small" id="acestep-dir-help"></p>
+          <div class="settings-folder-row">
+            <span id="acestep-status-badge" class="badge">checking…</span>
+            <button id="btn-acestep-install" class="settings-btn primary" type="button">Install ACE-Step</button>
+            <button id="btn-acestep-start" class="settings-btn" type="button" title="Start the ACE-Step API server (also starts automatically on first generate)">Start server</button>
+            <button id="btn-acestep-stop" class="settings-btn" type="button">Stop server</button>
+          </div>
+          <p class="muted small" id="acestep-engine-msg"></p>
+          <pre id="acestep-install-log" hidden></pre>
         </section>
 
         <section id="settings-discover" class="settings-group">

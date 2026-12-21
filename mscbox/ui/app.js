@@ -699,6 +699,14 @@ function clearExtend() {
 // fill the form with a history clip's saved settings (shared by ↻ and ⤳)
 function applyClipSettings(h) {
   if (h.prompt) { $("#prompt").value = h.prompt; localStorage.setItem(PROMPT_KEY, h.prompt); }
+  $("#engine-select").value = h.engine === "ace-step" ? "acestep" : "musicgen";
+  applyEngineUI();
+  if (h.steps != null && +h.steps >= 1 && +h.steps <= 50) {
+    $("#ace-steps").value = Math.round(+h.steps);
+    $("#steps-label").textContent = Math.round(+h.steps);
+  }
+  if (h.bpm != null) $("#ace-bpm").value = h.bpm; else $("#ace-bpm").value = "";
+  $("#ace-key").value = h.key || "";
   const sel = $("#adapter-select");
   if ([...sel.options].some((o) => o.value === (h.adapter || ""))) sel.value = h.adapter || "";
   if (h.seed != null) $("#seed").value = h.seed; else $("#seed").value = "";
@@ -720,6 +728,30 @@ $("#btn-clear-extend").addEventListener("click", () => {
   $("#gen-status").textContent = "extend cleared — next generate starts fresh from the prompt";
 });
 
+// ---- engine selection (MusicGen vs ACE-Step 1.5) -----------------------------
+const ENGINE_KEY = "mscbox-engine";
+function selectedEngine() {
+  return $("#engine-select").value === "acestep" ? "acestep" : "musicgen";
+}
+function applyEngineUI() {
+  const ace = selectedEngine() === "acestep";
+  $("#acestep-only").hidden = !ace;
+  const sel = $("#adapter-select");
+  sel.disabled = ace;
+  sel.title = ace ? "ACE-Step does not use MusicGen adapters" : "";
+  $("#temp-row").style.display = ace ? "none" : "";
+  $("#cfg-name").textContent = ace ? "Guidance (CFG)" : "Prompt adherence (CFG)";
+  localStorage.setItem(ENGINE_KEY, selectedEngine());
+}
+$("#engine-select").addEventListener("change", applyEngineUI);
+$("#ace-steps").addEventListener("input", () => {
+  $("#steps-label").textContent = $("#ace-steps").value;
+});
+(function initEngineUI() {
+  if (localStorage.getItem(ENGINE_KEY) === "acestep") $("#engine-select").value = "acestep";
+  applyEngineUI();
+})();
+
 async function generate() {
   const btn = $("#btn-generate");
   const status = $("#gen-status");
@@ -730,18 +762,22 @@ async function generate() {
   localStorage.setItem(PROMPT_KEY, $("#prompt").value);
 
   try {
-    const adapter = $("#adapter-select").value || null;
+    const ace = selectedEngine() === "acestep";
     const res = await fetch("/api/generate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         prompt: $("#prompt").value,
-        duration_s: +$("#duration").value,
-        adapter,
+        duration_s: ace ? Math.max(10, +$("#duration").value) : +$("#duration").value,
+        engine: selectedEngine(),
+        adapter: ace ? null : ($("#adapter-select").value || null),
         temperature: +$("#temperature").value,
         cfg_coef: +$("#cfg-coef").value,
         seed: $("#seed").value.trim() === "" ? null : +$("#seed").value,
-        extend_from: extendSource || undefined,
+        extend_from: ace ? undefined : (extendSource || undefined),
+        steps: ace ? +$("#ace-steps").value : undefined,
+        bpm: ace && $("#ace-bpm").value.trim() !== "" ? +$("#ace-bpm").value : undefined,
+        key: ace && $("#ace-key").value.trim() !== "" ? $("#ace-key").value.trim() : undefined,
       }),
     });
     if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
@@ -757,7 +793,8 @@ async function generate() {
       if (j.status === "queued") status.textContent = (j.log || []).pop() || "loading model…";
       else if (j.status === "generating") {
         const prog = (j.log || []).pop();
-        const base = j.adapter ? `with adapter “${j.adapter}”` : "base model";
+        const base = j.engine === "acestep" ? "with ACE-Step"
+          : j.adapter ? `with adapter “${j.adapter}”` : "base model";
         status.textContent = prog
           ? `generating ${base}… ${prog}`
           : `generating ${base}… this can take a while for long durations`;
@@ -816,15 +853,25 @@ document.addEventListener("click", () => {
 function currentGenSettings() {
   return {
     prompt: $("#prompt").value,
-    adapter: $("#adapter-select").value || null,
+    engine: selectedEngine(),
+    adapter: selectedEngine() === "acestep" ? null : ($("#adapter-select").value || null),
     duration_s: +$("#duration").value,
     temperature: +$("#temperature").value,
     cfg_coef: +$("#cfg-coef").value,
     seed: $("#seed").value.trim() === "" ? null : +$("#seed").value,
+    steps: selectedEngine() === "acestep" ? +$("#ace-steps").value : undefined,
+    bpm: selectedEngine() === "acestep" && $("#ace-bpm").value.trim() !== "" ? +$("#ace-bpm").value : undefined,
+    key: selectedEngine() === "acestep" ? ($("#ace-key").value.trim() || undefined) : undefined,
   };
 }
 function applyGenSettings(s) {
   if (typeof s.prompt === "string") { $("#prompt").value = s.prompt; localStorage.setItem(PROMPT_KEY, s.prompt); }
+  if (s.engine === "acestep") $("#engine-select").value = "acestep";
+  else if (s.engine === "musicgen") $("#engine-select").value = "musicgen";
+  applyEngineUI();
+  if (s.steps != null) { $("#ace-steps").value = s.steps; $("#steps-label").textContent = s.steps; }
+  $("#ace-bpm").value = s.bpm != null ? s.bpm : "";
+  $("#ace-key").value = s.key || "";
   const sel = $("#adapter-select");
   if (s.adapter != null && [...sel.options].some((o) => o.value === s.adapter)) sel.value = s.adapter;
   if (s.duration_s) {
@@ -906,18 +953,20 @@ function renderHistory(items) {
       audio.play();
       $("#gen-status").textContent = `playing: ${(h.prompt || h.file_name || "clip").slice(0, 60)}`;
     });
-    const ext = document.createElement("button");
-    ext.className = "icon-btn";
-    ext.textContent = "⤳";
-    ext.title = "Extend — load this clip's settings and continue it with new audio (duration slider adds EXTRA seconds)";
-    if (extendSource === h.file_name) ext.style.color = "var(--accent)";
-    ext.addEventListener("click", () => {
-      applyClipSettings(h);          // pre-fill prompt/adapter/seed/sampling from the clip
-      setExtend(h.file_name, h.duration_s);
-      window.scrollTo({ top: 0, behavior: "smooth" });
-    });
     tdPlay.appendChild(play);
-    tdPlay.appendChild(ext);
+    if (h.engine !== "ace-step") {
+      const ext = document.createElement("button");
+      ext.className = "icon-btn";
+      ext.textContent = "⤳";
+      ext.title = "Extend — load this clip's settings and continue it with new audio (duration slider adds EXTRA seconds)";
+      if (extendSource === h.file_name) ext.style.color = "var(--accent)";
+      ext.addEventListener("click", () => {
+        applyClipSettings(h);          // pre-fill prompt/adapter/seed/sampling from the clip
+        setExtend(h.file_name, h.duration_s);
+        window.scrollTo({ top: 0, behavior: "smooth" });
+      });
+      tdPlay.appendChild(ext);
+    }
     if (h.seed != null) {
       const reuse = document.createElement("button");
       reuse.className = "icon-btn";
@@ -938,7 +987,8 @@ function renderHistory(items) {
 
     const tdAdapter = document.createElement("td");
     tdAdapter.className = "muted";
-    tdAdapter.textContent = h.adapter || "base model";
+    tdAdapter.textContent = h.engine === "ace-step" ? "ACE-Step"
+      : h.adapter || "base model";
     if (h.seed != null) {
       const seedLine = document.createElement("div");
       seedLine.className = "seed-line";
@@ -1055,6 +1105,7 @@ async function reattachJobs() {
     else if (j.kind === "train") watchTrainJob(j.job_id);
     else if (j.kind === "scan") watchScanJob(j.job_id, j.folder);
     else if (j.kind === "move") watchMoveJob(j.job_id);
+    else if (j.kind === "acestep-install") watchAceStepInstall(j.job_id);
   }
   return jobs.length > 0;
 }
@@ -1307,6 +1358,7 @@ async function loadSettings() {
     const tok = $("#hf-token");
     if (tok && appSettings.hf_token) tok.placeholder = "•••• stored — enter to replace";
     loadModels();
+    loadAceStepStatus();
     loadCaptionEngines().then(() => {
       const sel = $("#set-capengine");
       if (sel) {
@@ -1439,6 +1491,148 @@ $("#btn-pick-model-dir")?.addEventListener("click", async () => {
       if (!folder) { settingsStatus(""); return; } // cancelled
       $("#set-model-dir").value = folder;
       saveModelDir(folder);
+    } else if (j.status === "error") {
+      clearInterval(timer);
+      settingsStatus("dialog unavailable — type or paste the folder path instead");
+    }
+  }, 800);
+});
+
+// ---------- settings: ACE-Step engine -----------------------------------------
+
+async function loadAceStepStatus() {
+  const badge = $("#acestep-status-badge");
+  const msg = $("#acestep-engine-msg");
+  const installBtn = $("#btn-acestep-install");
+  if (!badge) return;
+  try {
+    const d = await (await fetch("/api/engines/acestep/status")).json();
+    const dirEl = $("#set-acestep-dir");
+    if (dirEl && document.activeElement !== dirEl) dirEl.value = appSettings.acestep_dir || "";
+    const help = $("#acestep-dir-help");
+    if (help) help.textContent = `Engine folder in use: ${d.dir}`;
+    badge.textContent = d.server_running ? "server running" : (d.installed ? "installed" : "not installed");
+    badge.className = d.server_running || d.installed ? "badge badge-ok" : "badge";
+    if (installBtn) installBtn.disabled = !!(d.installed && d.server_running);
+    if (msg) msg.textContent = d.installed
+      ? (d.server_running
+        ? "ACE-Step is installed and its API server is running — select it as the Engine on the Generate page."
+        : "ACE-Step is installed. Its server starts automatically on the first ACE-Step generation, or press Start server now.")
+      : "ACE-Step is not installed yet — press Install ACE-Step to download the engine and its default model checkpoints (~13 GB total).";
+  } catch {
+    badge.textContent = "offline";
+    badge.className = "badge";
+  }
+}
+
+function watchAceStepInstall(jobId) {
+  const btn = $("#btn-acestep-install");
+  const log = $("#acestep-install-log");
+  if (btn) { btn.disabled = true; btn.textContent = "Installing…"; }
+  if (log) { log.hidden = false; log.textContent = ""; }
+  clearInterval(watchAceStepInstall._t);
+  const seen = new Set();
+  watchAceStepInstall._t = setInterval(async () => {
+    let j;
+    try { j = await (await fetch(`/api/jobs/${jobId}`)).json(); }
+    catch { return; }
+    for (const line of (j.log || [])) {
+      if (seen.has(line)) continue;
+      seen.add(line);
+      if (log) { log.textContent += line + "\n"; log.scrollTop = log.scrollHeight; }
+    }
+    if (j.status === "done") {
+      clearInterval(watchAceStepInstall._t);
+      if (btn) { btn.disabled = false; btn.textContent = "Install ACE-Step"; }
+      settingsStatus("ACE-Step installed ✓");
+      loadAceStepStatus();
+    } else if (j.status === "error") {
+      clearInterval(watchAceStepInstall._t);
+      if (btn) { btn.disabled = false; btn.textContent = "Install ACE-Step"; }
+      settingsStatus(`install failed: ${j.error || "see the log"}`);
+      loadAceStepStatus();
+    }
+  }, 1500);
+}
+
+$("#btn-acestep-install")?.addEventListener("click", async () => {
+  const btn = $("#btn-acestep-install");
+  try {
+    const res = await fetch("/api/engines/acestep/install", { method: "POST" });
+    if (res.status === 409) { settingsStatus("ACE-Step is already installed"); loadAceStepStatus(); return; }
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    watchAceStepInstall((await res.json()).job_id);
+  } catch (e) {
+    settingsStatus(`install failed to start: ${e.message}`);
+    btn.disabled = false;
+  }
+});
+
+$("#btn-acestep-start")?.addEventListener("click", async () => {
+  const btn = $("#btn-acestep-start");
+  btn.disabled = true;
+  $("#acestep-engine-msg").textContent = "starting the ACE-Step server (first start can take ~30s)…";
+  try {
+    const res = await fetch("/api/engines/acestep/server", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "start" }) });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+  } catch (e) {
+    settingsStatus(`server start failed: ${e.message}`);
+  }
+  btn.disabled = false;
+  loadAceStepStatus();
+});
+
+$("#btn-acestep-stop")?.addEventListener("click", async () => {
+  try {
+    await fetch("/api/engines/acestep/server", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: "stop" }) });
+  } catch { /* offline */ }
+  loadAceStepStatus();
+});
+
+async function saveAceStepDir(dir) {
+  try {
+    const s = await (await fetch("/api/settings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ acestep_dir: dir }) })).json();
+    appSettings = { ...appSettings, ...s };
+    settingsStatus(dir ? "engine folder saved ✓" : "using the default engine folder ✓");
+    const el = $("#set-acestep-dir");
+    if (el) el.value = appSettings.acestep_dir || "";
+    await loadAceStepStatus();
+  } catch { settingsStatus("save failed ✗"); }
+}
+$("#btn-save-acestep-dir")?.addEventListener("click", () => {
+  saveAceStepDir($("#set-acestep-dir").value.trim());
+});
+$("#set-acestep-dir")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") saveAceStepDir(e.target.value.trim());
+});
+$("#btn-pick-acestep-dir")?.addEventListener("click", async () => {
+  let jobId;
+  try {
+    const res = await fetch("/api/pick-folder?title=" + encodeURIComponent("Choose the ACE-Step engine folder"), { method: "POST" });
+    if (!res.ok) throw new Error();
+    jobId = (await res.json()).job_id;
+  } catch {
+    settingsStatus("dialog unavailable — type or paste the folder path instead");
+    $("#set-acestep-dir").focus();
+    return;
+  }
+  settingsStatus("waiting for folder selection…");
+  const timer = setInterval(async () => {
+    let j;
+    try { j = await (await fetch(`/api/jobs/${jobId}`)).json(); }
+    catch { return; }
+    if (j.status === "done") {
+      clearInterval(timer);
+      const folder = (j.metadata || {}).folder;
+      if (!folder) { settingsStatus(""); return; } // cancelled
+      $("#set-acestep-dir").value = folder;
+      saveAceStepDir(folder);
     } else if (j.status === "error") {
       clearInterval(timer);
       settingsStatus("dialog unavailable — type or paste the folder path instead");
