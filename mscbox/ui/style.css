@@ -157,6 +157,10 @@ tr.excluded td { opacity: .45; }
 .chip.word {
   background: transparent; border-style: dashed; font-size: 11.5px;
 }
+/* the shuffle action chip — chip-shaped like its neighbours but accent-
+   coloured so it reads as a control, not a prompt suggestion */
+.chip.shuffle { border-color: var(--accent); color: var(--accent); }
+.chip.shuffle:hover { background: var(--accent); border-color: var(--accent); color: #10131a; }
 .chip-sep { color: var(--muted); align-self: center; opacity: .6; padding: 0 2px; }
 
 /* mined tags under library caption inputs */

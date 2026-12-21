@@ -600,8 +600,23 @@ $("#cfg-coef").addEventListener("input", () => {
 });
 
 // Prompt helper chips: frequently used phrases from library captions & tags.
+// A shuffle chip re-rolls the suggestions so less common tags surface too;
+// BPM tags are capped at two chips (tempo is easy to type — they just show
+// the option exists).
+const BPM_RE = /^\d{2,3}(\.\d)?\s*bpm$/;
+let chipPool = null;           // { phrases: [[text,count]…], words: […] } sorted desc
+let chipShuffled = false;
+
+function _sample(arr, n) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a.slice(0, n);
+}
+
 async function buildPromptChips() {
-  const box = $("#prompt-chips");
   let data;
   try { data = await (await fetch("/api/manifest")).json(); }
   catch { return; }
@@ -629,11 +644,16 @@ async function buildPromptChips() {
       }
     }
   }
-  const topPhrases = [...phrases.entries()].sort((a, b) => b[1] - a[1]).slice(0, 30);
-  const topWords = [...words.entries()]
-    .filter(([w]) => !topPhrases.some(([p]) => p === w))
-    .sort((a, b) => b[1] - a[1]).slice(0, 24);
+  const byCount = (m) => [...m.entries()].sort((a, b) => b[1] - a[1]);
+  chipPool = { phrases: byCount(phrases), words: byCount(words) };
+  renderPromptChips();
+}
+
+function renderPromptChips() {
+  const box = $("#prompt-chips");
   box.innerHTML = "";
+  if (!chipPool || (!chipPool.phrases.length && !chipPool.words.length)) return;
+
   const addChip = (text, count, isWord) => {
     const chip = document.createElement("button");
     chip.type = "button";
@@ -649,14 +669,45 @@ async function buildPromptChips() {
     });
     box.appendChild(chip);
   };
-  for (const [p, c] of topPhrases) addChip(p, c, false);
-  if (topPhrases.length && topWords.length) {
+
+  // shuffle chip first — always visible, never added to the prompt
+  const shuf = document.createElement("button");
+  shuf.type = "button";
+  shuf.className = "chip shuffle";
+  shuf.textContent = "\u{1F500} shuffle";
+  shuf.title = chipShuffled
+    ? "Back to the most-used suggestions"
+    : "Shuffle the suggestions — surfaces less common tags too";
+  shuf.addEventListener("click", () => {
+    chipShuffled = !chipShuffled;
+    renderPromptChips();
+  });
+  box.appendChild(shuf);
+
+  const allBpm = chipPool.phrases.filter(([p]) => BPM_RE.test(p));
+  const rest = chipPool.phrases.filter(([p]) => !BPM_RE.test(p));
+  const showP = chipShuffled ? _sample(rest, 30) : rest.slice(0, 30);
+  const shown = new Set(showP.map(([p]) => p));
+  const candW = chipPool.words.filter(([w]) => !shown.has(w));
+  const showW = chipShuffled ? _sample(candW, 24) : candW.slice(0, 24);
+  // at most two BPM chips, so tempo stays discoverable without flooding
+  const showBpm = chipShuffled ? _sample(allBpm, 2) : allBpm.slice(0, 2);
+
+  for (const [p, c] of showP) addChip(p, c, false);
+  if (showP.length && (showW.length || showBpm.length)) {
     const sep = document.createElement("span");
     sep.className = "chip-sep";
     sep.textContent = "·";
     box.appendChild(sep);
   }
-  for (const [w, c] of topWords) addChip(w, c, true);
+  for (const [p, c] of showBpm) addChip(p, c, false);
+  if (showP.length && showW.length) {
+    const sep = document.createElement("span");
+    sep.className = "chip-sep";
+    sep.textContent = "·";
+    box.appendChild(sep);
+  }
+  for (const [w, c] of showW) addChip(w, c, true);
 }
 
 // remember the last prompt across sessions
