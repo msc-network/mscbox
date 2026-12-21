@@ -246,6 +246,15 @@ audio { width: 100%; margin-top: 10px; }
   padding: 9px 18px; border-radius: 6px; cursor: pointer; font-size: 13.5px;
 }
 #btn-train:disabled { opacity: .5; cursor: default; }
+/* stop-training mirrors the start button, in red — same pattern as the
+   generate/stop pair on the Generate tab */
+#btn-stop-train {
+  background: #f7768e; border: none; color: #10131a; font-weight: 600;
+  padding: 9px 18px; border-radius: 6px; cursor: pointer; font-size: 13.5px;
+}
+#btn-stop-train:hover:not(:disabled) { background: #ff8da1; }
+#btn-stop-train:disabled { opacity: .5; cursor: default; }
+#btn-stop-train[hidden] { display: none; }
 #train-status { margin-top: 4px; min-height: 20px; }
 #train-log, #acestep-install-log {
   background: var(--bg); border: 1px solid var(--border); border-radius: 6px;
