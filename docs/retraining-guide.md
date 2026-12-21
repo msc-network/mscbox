@@ -21,6 +21,24 @@ mainly re-slices and refreshes the index — a few minutes for ~100 tracks, not 
 
 **Rule of thumb: tag → prepare → train. Any time captions change in between, prepare again.**
 
+### What "Clear captions" does — and what it keeps
+
+**Clearing captions removes only the caption text; tags are deliberately kept.** This is
+intentional: captions and tags have different jobs.
+
+- **Captions** are the training signal — they are snapshotted at prepare time and drive
+  what the adapter learns. Clearing them means the next prepare trains those clips as
+  unconditional data (or you re-caption first).
+- **Tags** are your prompt-writing toolbox — they feed the Generate tab's prompt-helper
+  chips and caption exports, but never reach training. They're also cheap to rebuild by
+  re-running auto-caption, and expensive to recreate by hand, so a caption clear doesn't
+  throw them away.
+
+If you want a true reset, use **Clear library** (wipes the manifest, captions and tags
+alike) — or re-caption after clearing, which overwrites tags with freshly mined ones.
+Remember the rule above: after any caption change, run **Prepare & tokenize** again
+before training, or the changes won't reach the next adapter.
+
 ### What "prepare" actually does
 
 1. Normalises every included track (EBU R128, −16 LUFS) and resamples to 32 kHz

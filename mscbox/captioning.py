@@ -54,7 +54,9 @@ def _get_model():
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     name = "laion/clap-htsat-fused"
-    _MODEL = ClapModel.from_pretrained(name).to(device).eval()
+    # use_kernels=False: transformers v5 auto-selects kernel packages that are
+    # often absent ("Kernels are not available") — the pure-Python path is fine here
+    _MODEL = ClapModel.from_pretrained(name, use_kernels=False).to(device).eval()
     proc = ClapProcessor.from_pretrained(name)
     # Pre-compute text embeddings for the vocabulary (cached forever).
     with torch.no_grad():
@@ -310,12 +312,19 @@ def moss_caption(path: str | Path, engine: str = "moss") -> dict:
             inputs["audio_data"] = inputs["audio_data"].to(model.dtype)
         audio_input_mask = inputs["input_ids"] == proc.audio_token_id
         inputs["audio_input_mask"] = audio_input_mask
-        generated_ids = model.generate(**inputs, max_new_tokens=160,
+        generated_ids = model.generate(**inputs, max_new_tokens=256,
                                        num_beams=1, use_cache=True,
                                        do_sample=False)
         input_len = inputs["input_ids"].shape[1]
-        text = proc.decode(generated_ids[0, input_len:], skip_special_tokens=True)
+        new_tokens = generated_ids[0, input_len:]
+        # did the model stop on its own (EOS) or run out of budget?
+        eos = getattr(model.generation_config, "eos_token_id", None)
+        eos_ids = set() if eos is None else ({eos} if isinstance(eos, int) else set(eos))
+        truncated = bool(eos_ids) and len(new_tokens) and int(new_tokens[-1]) not in eos_ids
+        text = proc.decode(new_tokens, skip_special_tokens=True)
     text = " ".join(str(text).split()).strip()
+    if truncated and text:
+        text += " \u2026"  # make a cut-off caption obvious instead of ending mid-word
     # mine the prose for reusable prompt hints (BPM, key, genre, mood, …)
     tags = [(tag, 1.0) for tag in extract_tags_from_caption(text)]
     return {"caption": text or None, "tags": tags}
