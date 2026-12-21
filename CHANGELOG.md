@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Auto-captioning now **persists its suggested phrases as keyword tags** on each track (previously computed and discarded). Tags feed the prompt-helper chips and appear in caption exports. "Auto-caption all" targets any included track missing a caption *or* tags, so existing libraries can be backfilled with one click
 - **MOSS captions become usable tags**: free-form MOSS prose is mined into reusable prompt hints — tempo (`"120 BPM"`), key (`"key of C minor"`), vocal status, plus genre/mood/instrument/production keywords — using deterministic text extraction (no extra model downloads). Tags land in the existing manifest `tags` list
 - **Caption progress is now visible and live**: single-track captioning keeps a persistent status message until it finishes; batch captioning reports `n/m` progress and **fills each track's row as soon as its caption lands** instead of only refreshing at job end (works for all engines)
+- **Tags are now visible in the Library**: each track's mined tags render as small chips under its caption input (click a chip to copy it), and update live as captioning fills rows in
 
 ### Fixed
 - **Caption-job logs no longer vanish**: the batch auto-caption log was kept locally but never written into the job state, so the UI showed captioning text for a moment and then went blank. It now mirrors into job state live, alongside the `n/m` progress

@@ -133,6 +133,17 @@ tr.excluded td { opacity: .45; }
 }
 .chip-sep { color: var(--muted); align-self: center; opacity: .6; padding: 0 2px; }
 
+/* mined tags under library caption inputs */
+.track-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.track-tags[hidden] { display: none; }
+.track-tag {
+  background: var(--bg); border: 1px solid var(--border); color: var(--muted);
+  padding: 1px 7px; border-radius: 999px; font-size: 10.5px; cursor: pointer;
+  transition: border-color .15s, color .15s;
+}
+.track-tag:hover { border-color: var(--accent); color: var(--text); }
+.track-tag.copied { border-color: var(--accent); color: var(--accent); }
+
 /* advanced sampling */
 .advanced { margin: 4px 0 8px; }
 .advanced summary {

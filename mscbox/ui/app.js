@@ -146,12 +146,41 @@ function renderTracks() {
     inp.addEventListener("blur", saveCaption);
     inp.addEventListener("keydown", (ev) => { if (ev.key === "Enter") inp.blur(); });
     tdCap.appendChild(inp);
+    // mined tags (from captions) shown under the input so extraction is visible
+    tdCap.appendChild(buildTagRow(t));
 
     tr.append(tdAct, tdTitle, tdDur, tdCap);
     body.appendChild(tr);
   }
 
   $("#removed-count").textContent = String(removedCount);
+}
+
+// Tags mined from captions — displayed as small chips under each track's
+// caption input; click one to copy it. Hidden when a track has no tags.
+function buildTagRow(t) {
+  const div = document.createElement("div");
+  div.className = "track-tags";
+  fillTagRow(div, t);
+  return div;
+}
+function fillTagRow(div, t) {
+  div.innerHTML = "";
+  const tags = (t.tags || []).map(String).filter(Boolean);
+  div.hidden = !tags.length;
+  for (const tag of tags) {
+    const s = document.createElement("span");
+    s.className = "track-tag";
+    s.textContent = tag;
+    s.title = "Click to copy — feeds the Generate tab's prompt-helper chips";
+    s.addEventListener("click", () => {
+      navigator.clipboard?.writeText(tag).then(() => {
+        s.classList.add("copied");
+        setTimeout(() => s.classList.remove("copied"), 700);
+      }).catch(() => {});
+    });
+    div.appendChild(s);
+  }
 }
 
 // One shared preview player, tracked by track index so re-renders can't
@@ -363,9 +392,11 @@ async function autoCaptionTrack(t, rowEl) {
     t.caption = r.caption || null;
     if (r.tags && r.tags.length)
       t.tags = r.tags.map((x) => (Array.isArray(x) ? x[0] : x));
-    // refresh just this row's caption input
+    // refresh just this row's caption input + mined tags
     const inp = rowEl?.querySelector(".caption-cell input");
     if (inp) { inp.value = t.caption ?? ""; inp.classList.add("saved"); setTimeout(() => inp.classList.remove("saved"), 900); }
+    const tagRow = rowEl?.querySelector(".track-tags");
+    if (tagRow) fillTagRow(tagRow, t);
     jobStatus("");
     flashSaveStatus(r.caption ? "caption suggested ✓ (edit as you like)" : "no confident suggestion — try tagging manually");
   } catch (e) {
@@ -391,6 +422,8 @@ function applyCaptionProgress({ relpath, caption, tags }) {
   }
   const clr = row.querySelector(".danger-clear");
   if (clr) clr.disabled = !(t.caption ?? "");
+  const tagRow = row.querySelector(".track-tags");
+  if (tagRow) fillTagRow(tagRow, t);
 }
 
 let capTimer;
