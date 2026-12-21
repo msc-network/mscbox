@@ -212,9 +212,17 @@ tr.excluded td { opacity: .45; }
 .preset-row button:hover { border-color: var(--accent); }
 .muted.small { font-size: 11.5px; }
 audio { width: 100%; margin-top: 10px; }
-#adapter-select, #train-base, .train-form select {
+#adapter-select, #engine-select, #train-base, .train-form select {
   background: var(--bg); border: 1px solid var(--border); color: var(--text);
   padding: 7px 9px; border-radius: 6px; font-size: 13px;
+}
+#acestep-only input[type="range"] { width: 180px; accent-color: var(--accent); margin-top: 4px; display: block; }
+#acestep-only input[type="number"], #acestep-only input[type="text"] {
+  background: var(--bg); border: 1px solid var(--border); color: var(--text);
+  padding: 7px 9px; border-radius: 6px; font-size: 13px; width: 110px; margin-top: 4px; display: block;
+}
+#acestep-only input:focus, #engine-select:focus, #adapter-select:focus {
+  border-color: var(--accent); outline: none;
 }
 
 /* training tab */
