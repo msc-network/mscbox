@@ -123,8 +123,16 @@ def model_dir_override() -> Path | None:
 def hub_cache_dir() -> Path:
     """Directory mscbox reads and downloads Hugging Face model caches in.
 
-    Either the configured models folder, or the default HF cache. The layout
-    inside matches the HF hub cache: ``models--org--name/`` subfolders.
+    Resolution order:
+
+    1. the user-configured models folder (settings ``model_dir``)
+    2. ``HF_HOME/hub`` when the environment explicitly sets one
+    3. mscbox's own dedicated folder: ``<mscbox home>/models/hub``
+
+    The default is dedicated on purpose — a shared ``~/.cache/huggingface/hub``
+    also holds models downloaded by other tools, and listing those as mscbox
+    models confused everyone. The layout inside matches the HF hub cache:
+    ``models--org--name/`` subfolders.
     """
     override = model_dir_override()
     if override is not None:
@@ -132,4 +140,4 @@ def hub_cache_dir() -> Path:
     hf_home = os.environ.get("HF_HOME")
     if hf_home:
         return Path(hf_home) / "hub"
-    return Path.home() / ".cache" / "huggingface" / "hub"
+    return home(create=False) / "models" / "hub"

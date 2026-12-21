@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- **Dedicated default models folder & "Move models…"** — mscbox now keeps its downloads in its own `models/hub` folder instead of the shared Hugging Face cache, so unrelated tools' models no longer appear in the model manager. A new **Move models…** button in Settings moves every downloaded model to another folder in one click (per-model progress in the status line; the job survives a UI refresh) — handy when a drive is full or you keep models on a second disk
 - **Discover models — Hugging Face search & download in Settings** — search any text-to-audio model on Hugging Face (sorted by downloads), see size / download / like counts and a gated badge, and download straight into your model folder with per-file progress. Downloads are resumable (cancel and re-download to continue) and cancellable mid-flight. Downloaded models appear in the model manager as extras and delete like any other model
 - **Optional Hugging Face token** — a token field in Discover (stored server-side in your local settings only, never bundled or committed) for gated models; blank means anonymous
 - **Settings tab redesigned into a two-column layout** — a sticky side panel with section navigation (Model settings / Downloaded models / Discover models / Terms & License) beside the options, collapsing to a single column on narrow viewports
@@ -26,6 +27,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Caption/tag clear semantics documented**: the retraining guide now explains that "Clear captions" intentionally keeps tags (captions are the training signal; tags are the prompt-writing toolbox that never reaches training)
 
 ### Fixed
+- **Only models you actually downloaded show as extras**: the model manager now lists just the models mscbox itself fetched (tracked in settings), so dependency models (encodec, CLIP encoders, tokenizers) shared in a Hugging Face cache no longer clutter the list; deleting a tracked extra also untracks it, and no longer crashes when its folder is already gone
 - **MOSS captions no longer cut off mid-sentence**: generation budget raised 160 → 256 tokens; if a caption still hits the limit it now ends with an explicit `…` so truncation is obvious
 - **CLAP caption engine works under transformers v5 again**: model loads with `use_kernels=False` — switching back to CLAP after using MOSS no longer fails with "Kernels are not available"
 - **Caption-job logs no longer vanish**: the batch auto-caption log was kept locally but never written into the job state, so the UI showed captioning text for a moment and then went blank. It now mirrors into job state live, alongside the `n/m` progress

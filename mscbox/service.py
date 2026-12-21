@@ -59,6 +59,10 @@ class TrainRequest(BaseModel):
     batch_size: int = Field(default=4, ge=1, le=32)
 
 
+class MoveModelsRequest(BaseModel):
+    target: str
+
+
 class ScanRequest(BaseModel):
     folder: str = Field(min_length=1)
     restore_removed: bool = False
@@ -91,13 +95,17 @@ def create_app(manifest_path: str | Path | None = None,
     state = {"manifest": None, "models_cached": {}, "jobs": {}, "cancel_events": {},
              "train_busy": False, "prep_busy": False, "cap_busy": False,
              "settings": {"base_model": "small", "caption_engine": "clap",
-                          "model_dir": "", "hf_token": ""}}
+                          "model_dir": "", "hf_token": "",
+                          "hf_downloads": []}}
     try:
         if settings_path.exists():
             loaded = json.loads(settings_path.read_text(encoding="utf-8"))
             state["settings"].update({k: v for k, v in loaded.items()
                                       if k in ("base_model", "caption_engine",
-                                               "model_dir", "hf_token")})
+                                               "model_dir", "hf_token",
+                                               "hf_downloads")})
+        if not isinstance(state["settings"].get("hf_downloads"), list):
+            state["settings"]["hf_downloads"] = []
     except (OSError, json.JSONDecodeError):
         pass
     jobs_lock = threading.Lock()
@@ -929,16 +937,22 @@ def create_app(manifest_path: str | Path | None = None,
             known_roots.add(root.name)
             size = _dir_size(root) if root.is_dir() else 0
             out.append({**m, "installed": size > 0, "size_bytes": size})
-        # anything else already sitting in the cache (e.g. downloaded via Discover)
+        # extras: only models mscbox itself downloaded via Discover (tracked in
+        # settings). Dependency models that transformers pulls in silently
+        # (encodec, CLIP-ViT, t5, …) live in the same cache but stay hidden —
+        # they were never the user's choice to manage.
+        tracked = set(state["settings"].get("hf_downloads") or [])
         hub = paths.hub_cache_dir()
         if hub.is_dir():
             for d in sorted(hub.glob("models--*")):
                 if d.name in known_roots:
                     continue
+                mid = d.name[len("models--"):].replace("--", "/", 1)
+                if mid not in tracked:
+                    continue
                 size = _dir_size(d)
                 if size <= 0:
                     continue
-                mid = d.name[len("models--"):].replace("--", "/", 1)
                 out.append({"key": d.name, "model_id": mid, "label": mid,
                             "desc": "downloaded via Discover",
                             "installed": True, "size_bytes": size, "extra": True})
@@ -947,6 +961,7 @@ def create_app(manifest_path: str | Path | None = None,
     @app.delete("/api/models/{key}")
     def delete_model(key: str):
         m = next((x for x in KNOWN_MODELS if x["key"] == key), None)
+        extra_mid = None
         if m is not None:
             root = _model_repo_dir(m["model_id"])
             label = m["label"]
@@ -954,7 +969,8 @@ def create_app(manifest_path: str | Path | None = None,
                 and (paths.hub_cache_dir() / key).is_dir():
             # arbitrary model downloaded via Discover — key is its cache dir name
             root = paths.hub_cache_dir() / key
-            label = key[len("models--"):].replace("--", "/")
+            extra_mid = key[len("models--"):].replace("--", "/", 1)
+            label = extra_mid
         else:
             raise HTTPException(404, "Unknown model")
         if not root.is_dir():
@@ -963,7 +979,7 @@ def create_app(manifest_path: str | Path | None = None,
             active = [j for j in state["jobs"].values()
                       if j.get("status") in ("queued", "picking", "preparing",
                                              "training", "generating", "captioning",
-                                             "downloading")]
+                                             "downloading", "moving")]
             if active:
                 raise HTTPException(
                     409, "A job is still running — stop or wait for it before deleting models")
@@ -975,8 +991,17 @@ def create_app(manifest_path: str | Path | None = None,
             raise HTTPException(500, f"could not delete {root}: {e}")
         # evict in-memory copies so the next use reloads (or re-downloads)
         with jobs_lock:
-            for k in [k for k in state["models_cached"] if m["model_id"] in k]:
+            for k in [k for k in state["models_cached"]
+                      if (m or {}).get("model_id", "\0") in k]:
                 state["models_cached"].pop(k, None)
+            # forget Discover tracking for deleted extras
+            if extra_mid is not None:
+                dl = state["settings"].get("hf_downloads") or []
+                if extra_mid in dl:
+                    dl.remove(extra_mid)
+                    state["settings"]["hf_downloads"] = dl
+                    settings_path.write_text(
+                        json.dumps(state["settings"], indent=2), encoding="utf-8")
         from . import captioning
         if m is not None:
             if key == "clap":
@@ -984,6 +1009,62 @@ def create_app(manifest_path: str | Path | None = None,
             elif key in ("moss-4b", "moss-8b"):
                 captioning.unload(moss_model_id=m["model_id"])
         return {"ok": True, "freed_bytes": freed}
+
+    # ---- API: move the whole models folder ------------------------------------
+    def _run_move_models(job_id: str, target: Path):
+        import shutil
+
+        def _lg(msg: str):
+            with jobs_lock:
+                state["jobs"][job_id]["log"] = list(
+                    (state["jobs"][job_id].get("log") or [])[-15:] + [msg])
+
+        try:
+            with jobs_lock:
+                state["jobs"][job_id]["status"] = "moving"
+            src = paths.hub_cache_dir()
+            dirs = sorted(src.glob("models--*")) if src.is_dir() else []
+            if target.resolve() == src.resolve():
+                raise ValueError("that is already the models folder")
+            target.mkdir(parents=True, exist_ok=True)
+            for i, d in enumerate(dirs, 1):
+                dest = target / d.name
+                if dest.exists():
+                    shutil.rmtree(dest)
+                size = _dir_size(d)
+                _lg(f"[{i}/{len(dirs)}] moving {d.name[len('models--'):]} ({_human(size)})\u2026")
+                shutil.move(str(d), str(dest))  # same drive = rename; cross-drive = copy+delete
+                _lg(f"[{i}/{len(dirs)}] moved {d.name[len('models--'):]}")
+            state["settings"]["model_dir"] = str(target)
+            settings_path.write_text(
+                json.dumps(state["settings"], indent=2), encoding="utf-8")
+            with jobs_lock:
+                state["jobs"][job_id].update(
+                    status="done",
+                    metadata={"moved": len(dirs), "target": str(target)})
+        except Exception as e:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+
+    @app.post("/api/models/move")
+    def move_models(req: MoveModelsRequest):
+        target = Path(req.target.strip()).expanduser()
+        if not str(target):
+            raise HTTPException(422, "target folder is required")
+        with jobs_lock:
+            active = [j for j in state["jobs"].values()
+                      if j.get("status") in ("queued", "picking", "preparing",
+                                             "training", "generating", "captioning",
+                                             "downloading")]
+            if active:
+                raise HTTPException(
+                    409, "A job is still running — stop or wait before moving models")
+            job_id = uuid.uuid4().hex[:8]
+            state["jobs"][job_id] = {"status": "queued", "kind": "move",
+                                     "log": []}
+        threading.Thread(target=_run_move_models, args=(job_id, target),
+                         daemon=True).start()
+        return {"job_id": job_id}
 
     # ---- API: Hugging Face search + download --------------------------------
     HF_MODEL_ID_RE = re.compile(r"^[\w.\-]{1,96}/[\w.\-]{1,96}$")
@@ -1045,6 +1126,17 @@ def create_app(manifest_path: str | Path | None = None,
         return {"models": out,
                 "token_set": bool((state["settings"].get("hf_token") or "").strip())}
 
+    def _track_hf_download(model_id: str):
+        """Remember that mscbox (not another tool) downloaded this model, so the
+        model manager lists it as a manageable extra instead of hiding it."""
+        with jobs_lock:
+            dl = state["settings"].get("hf_downloads") or []
+            if model_id not in dl:
+                dl.append(model_id)
+                state["settings"]["hf_downloads"] = dl
+                settings_path.write_text(
+                    json.dumps(state["settings"], indent=2), encoding="utf-8")
+
     def _run_hf_download(job_id: str, model_id: str):
         from huggingface_hub import hf_hub_download
         root = _model_repo_dir(model_id)
@@ -1068,10 +1160,12 @@ def create_app(manifest_path: str | Path | None = None,
                     state["jobs"][job_id]["log"] = [
                         f"{model_id}: file {i + 1}/{len(files)} — {_human(size)} downloaded"]
             size = _dir_size(root) if root.is_dir() else 0
+            _track_hf_download(model_id)
             with jobs_lock:
                 state["jobs"][job_id].update(
                     status="done", metadata={"size_bytes": size, "model_id": model_id})
         except JobCancelled:
+            _track_hf_download(model_id)  # partial files are kept & resumable
             with jobs_lock:
                 state["jobs"][job_id].update(
                     status="done", metadata={"cancelled": True, "model_id": model_id,
@@ -1220,7 +1314,7 @@ def create_app(manifest_path: str | Path | None = None,
     def active_jobs():
         """Jobs still running — lets the UI reattach after a page refresh."""
         active = {"queued", "picking", "preparing", "tokenizing",
-                  "captions", "training", "scanning", "downloading"}
+                  "captions", "training", "scanning", "downloading", "moving"}
         with jobs_lock:
             return {"jobs": [
                 {"job_id": jid,

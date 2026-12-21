@@ -1054,6 +1054,7 @@ async function reattachJobs() {
     else if (j.kind === "caption") watchCaptionJob(j.job_id);
     else if (j.kind === "train") watchTrainJob(j.job_id);
     else if (j.kind === "scan") watchScanJob(j.job_id, j.folder);
+    else if (j.kind === "move") watchMoveJob(j.job_id);
   }
   return jobs.length > 0;
 }
@@ -1402,6 +1403,8 @@ async function saveModelDir(dir) {
       body: JSON.stringify({ model_dir: dir }) })).json();
     appSettings = { ...appSettings, ...s };
     settingsStatus(dir ? "model folder saved ✓" : "using the default model folder ✓");
+    const md = $("#set-model-dir");
+    if (md) md.value = appSettings.model_dir || "";
     await loadModels();
   } catch { settingsStatus("save failed ✗"); }
 }
@@ -1442,6 +1445,78 @@ $("#btn-pick-model-dir")?.addEventListener("click", async () => {
     }
   }, 800);
 });
+
+// Move models… — pick a destination folder, then let the server move everything
+$("#btn-move-models")?.addEventListener("click", async () => {
+  const btn = $("#btn-move-models");
+  btn.disabled = true;
+  let pickJob;
+  try {
+    const res = await fetch("/api/pick-folder?title=" + encodeURIComponent("Choose a destination model folder"), { method: "POST" });
+    if (!res.ok) throw new Error();
+    pickJob = (await res.json()).job_id;
+  } catch {
+    settingsStatus("folder dialog unavailable — is the server running?");
+    btn.disabled = false;
+    return;
+  }
+  settingsStatus("waiting for folder selection…");
+  const pickTimer = setInterval(async () => {
+    let j;
+    try { j = await (await fetch(`/api/jobs/${pickJob}`)).json(); } catch { return; }
+    if (j.status === "done") {
+      clearInterval(pickTimer);
+      const target = (j.metadata || {}).folder;
+      if (!target) { settingsStatus(""); btn.disabled = false; return; } // cancelled
+      moveModelsTo(target, btn);
+    } else if (j.status === "error") {
+      clearInterval(pickTimer);
+      settingsStatus("folder dialog unavailable");
+      btn.disabled = false;
+    }
+  }, 800);
+});
+
+function watchMoveJob(jobId) {
+  const btn = $("#btn-move-models");
+  if (btn) btn.disabled = true;
+  clearInterval(watchMoveJob._t);
+  watchMoveJob._t = setInterval(async () => {
+    let j;
+    try { j = await (await fetch(`/api/jobs/${jobId}`)).json(); } catch { return; }
+    const log = j.log || [];
+    if (j.status === "done") {
+      clearInterval(watchMoveJob._t);
+      const n = (j.metadata || {}).moved || 0;
+      settingsStatus(`moved ${n} model${n === 1 ? "" : "s"} ✓`);
+      if (btn) btn.disabled = false;
+      loadSettings();
+    } else if (j.status === "error") {
+      clearInterval(watchMoveJob._t);
+      settingsStatus(`move failed: ${j.error || "unknown error"}`);
+      if (btn) btn.disabled = false;
+    } else if (log.length) {
+      settingsStatus(log[log.length - 1]);
+    }
+  }, 1000);
+}
+
+async function moveModelsTo(target, btn) {
+  settingsStatus(`moving all models to ${target}…`);
+  let res;
+  try {
+    res = await fetch("/api/models/move", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ target }) });
+  } catch (e) { settingsStatus(`move failed: ${e.message}`); btn.disabled = false; return; }
+  if (!res.ok) {
+    const e = await res.json().catch(() => ({}));
+    settingsStatus(`move failed: ${e.detail || res.statusText}`);
+    btn.disabled = false;
+    return;
+  }
+  watchMoveJob((await res.json()).job_id);
+}
 
 // ---------- settings: Discover models (Hugging Face search & download) ----------
 
