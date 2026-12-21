@@ -48,18 +48,23 @@
 <main>
   <!-- Library / captioning view -->
   <section id="view-library">
-    <div class="toolbar">
-      <button id="btn-load-folder" title="Scan a music folder into the library">📁 Load folder…</button>
-      <button id="btn-clear-lib" title="Remove all tracks from the library (files stay on disk)">🗑 Clear library</button>
-      <button id="btn-autocap" title="Suggest captions for all untagged tracks (editable afterwards)">✨ Auto-caption untagged</button>
-      <button id="btn-clearcaps" class="subtle" title="Clear the caption of every track">🧹 Clear captions</button>
-      <button id="btn-exp-caps" class="subtle" title="Download all captions & tags as a JSON file you can keep or re-import later">💾 Export captions</button>
-      <button id="btn-imp-caps" class="subtle" title="Re-apply captions from an exported JSON file (matched by content hash)">📥 Import captions</button>
-      <input type="file" id="imp-caps-file" accept=".json,application/json" hidden>
-      <input id="filter" type="search" placeholder="Filter by title, artist, path…">
-      <label class="checkbox"><input type="checkbox" id="only-untagged"> only untagged</label>
-      <label class="checkbox"><input type="checkbox" id="show-removed"> show removed (<span id="removed-count">0</span>)</label>
-      <span id="save-status" class="muted"></span>
+    <div class="toolbar-panel">
+      <div class="toolbar">
+        <button id="btn-load-folder" title="Scan a music folder into the library">📁 Load folder…</button>
+        <button id="btn-clear-lib" title="Remove all tracks from the library (files stay on disk)">🗑 Clear library</button>
+        <input id="filter" type="search" placeholder="Filter by title, artist, path…">
+        <label class="checkbox"><input type="checkbox" id="only-untagged"> only untagged</label>
+        <label class="checkbox"><input type="checkbox" id="show-removed"> show removed (<span id="removed-count">0</span>)</label>
+      </div>
+      <div class="toolbar toolbar-caps">
+        <span class="toolbar-label" aria-hidden="true">Captions</span>
+        <button id="btn-autocap" title="Suggest captions for all untagged tracks (editable afterwards)">✨ Auto-caption untagged</button>
+        <button id="btn-clearcaps" class="subtle" title="Clear the caption of every track (tags are kept)">🧹 Clear captions</button>
+        <button id="btn-exp-caps" class="subtle" title="Download all captions & tags as a JSON file you can keep or re-import later">💾 Export captions</button>
+        <button id="btn-imp-caps" class="subtle" title="Re-apply captions from an exported JSON file (matched by content hash)">📥 Import captions</button>
+        <input type="file" id="imp-caps-file" accept=".json,application/json" hidden>
+        <span id="save-status" class="muted" role="status"></span>
+      </div>
     </div>
     <div id="scan-panel" hidden>
       <label>Music folder
