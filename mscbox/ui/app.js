@@ -1344,6 +1344,8 @@ async function loadCaptionEngines() {
 const BASE_HELP = {
   small: "musicgen-small — fast to train and generate; ~30s context, clips can start losing focus after ~15–20s.",
   medium: "musicgen-medium — noticeably better long-form coherence (your 10–15s drift should improve); slower to train and generate. First use downloads the model (~2.5GB). Consider batch size 2 when training on it.",
+  large: "musicgen-large — the biggest MusicGen: best quality and coherence, slowest to train and generate. First use downloads the model (~6.5GB). Use batch size 1–2 on a 24GB GPU.",
+  "stereo-large": "musicgen-stereo-large — generates true two-channel stereo audio. Training re-encodes your clips once with 8-codebook stereo tokens (cached afterwards; mono clips are duplicated to both channels). First use downloads the model (~6.7GB); use batch size 1 on a 24GB GPU.",
 };
 
 async function loadSettings() {
@@ -1867,9 +1869,14 @@ function updateBaseHelp() {
   const which = $((currentTab === "settings") ? "#set-base" : "#train-base").value;
   $("#set-base-help").textContent = BASE_HELP[which] || "";
   const hint = $("#base-model-hint");
-  if (which === "medium") {
+  const HINTS = {
+    medium: "musicgen-medium selected — trains slower and needs more VRAM; batch size 2 is a safe starting point. Generation is also slower but holds coherence longer.",
+    large: "musicgen-large selected — the heaviest MusicGen; batch size 1–2 is a safe starting point on a 24GB GPU. First use downloads ~6.5GB (progress shows in the job log).",
+    "stereo-large": "musicgen-stereo-large selected — outputs true stereo. Your clips get re-encoded once with stereo tokens (shown in the job log); batch size 1 is a safe starting point on a 24GB GPU. First use downloads ~6.7GB.",
+  };
+  if (HINTS[which]) {
     hint.hidden = false;
-    hint.textContent = "musicgen-medium selected — trains slower and needs more VRAM; batch size 2 is a safe starting point. Generation is also slower but holds coherence longer.";
+    hint.textContent = HINTS[which];
   } else hint.hidden = true;
 }
 

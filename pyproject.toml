@@ -31,7 +31,7 @@ Issues = "https://github.com/msc-network/mscbox/issues"
 
 [project.optional-dependencies]
 ml = [
-    "audiocraft",
+    "audiocraft>=1.3.0",  # 1.2+ adds the stereo codec needed by musicgen-stereo-large
     "xformers==0.0.35",
     "soundfile",
     "imageio-ffmpeg",

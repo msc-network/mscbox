@@ -30,11 +30,15 @@ import torch.nn.functional as F
 
 from . import paths
 
-# selectable base models — all MusicGen sizes share the same EnCodec tokenizer,
-# so cached tokens work across them without re-preparing.
+# selectable base models — all mono MusicGen sizes share the same EnCodec
+# tokenizer, so cached tokens work across them without re-preparing.
+# stereo-large is the exception: it uses an 8-codebook interleaved stereo
+# codec, so it trains on its own token cache (see _clip_token_path).
 BASE_MODELS = {
     "small": "facebook/musicgen-small",
     "medium": "facebook/musicgen-medium",
+    "large": "facebook/musicgen-large",
+    "stereo-large": "facebook/musicgen-stereo-large",
 }
 DEFAULT_BASE_MODEL = "facebook/musicgen-small"
 
@@ -45,17 +49,18 @@ def _hub_repo_dir(model_id: str) -> Path:
 
 
 def _apply_audioocraft_cache():
-    """Point audiocraft's checkpoint downloads at the configured models folder.
+    """Point audiocraft/HF downloads at the configured models folder.
 
-    audiocraft reads ``AUDIOCRAFT_CACHE_DIR`` on every load, so setting it here
-    keeps downloads and probes consistent with :func:`_hub_repo_dir`.
+    audiocraft reads ``AUDIOCRAFT_CACHE_DIR`` on every load for its LM checkpoint
+    weights; since audiocraft 1.2 the EnCodec compression model loads through
+    transformers, which uses the standard HF cache instead. Setting both keeps
+    every model download inside the folder Settings points at (no surprise
+    re-downloads into ``~/.cache/huggingface``).
     """
     import os
-    override = paths.model_dir_override()
-    if override is not None:
-        os.environ["AUDIOCRAFT_CACHE_DIR"] = str(override)
-    else:
-        os.environ.pop("AUDIOCRAFT_CACHE_DIR", None)
+    hub = str(paths.hub_cache_dir())
+    os.environ["AUDIOCRAFT_CACHE_DIR"] = hub
+    os.environ.setdefault("HF_HUB_CACHE", hub)
 
 
 def model_is_cached(model_id: str) -> bool:
@@ -77,7 +82,11 @@ def ensure_base_model(model_id: str, progress=None):
     if progress is None or model_is_cached(model_id):
         return
     root = _hub_repo_dir(model_id)
-    size_gb = {"facebook/musicgen-medium": 3.7}.get(model_id)
+    size_gb = {
+        "facebook/musicgen-medium": 3.7,
+        "facebook/musicgen-large": 6.5,
+        "facebook/musicgen-stereo-large": 6.7,  # + stereo EnCodec codec (~0.2 GB)
+    }.get(model_id)
     hint = f" (~{size_gb}GB)" if size_gb else ""
     progress(f"first use — downloading {model_id}{hint} from Hugging Face (one-time)…")
 
@@ -221,15 +230,53 @@ def list_adapters() -> list[dict]:
 # Tokenization stage
 # --------------------------------------------------------------------------
 
-def _clip_token_path(clip: dict) -> Path:
+def _clip_token_path(clip: dict, stereo: bool = False) -> Path:
+    """Token cache path for a clip. Stereo bases keep a separate cache
+    (``<cid>_stereo.npy``) because their codes use 8 codebooks instead of 4."""
     import hashlib
     cid = hashlib.sha1(clip["path"].encode("utf-8")).hexdigest()[:16]
-    return paths.tokens_dir() / f"{cid}.npy"
+    return paths.tokens_dir() / f"{cid}{'_stereo' if stereo else ''}.npy"
+
+
+def _stereo_codec(device):
+    """EnCodec wrapped the way stereo MusicGen wraps it — 8-codebook stereo tokens."""
+    try:
+        from audiocraft.models.encodec import (CompressionModel,
+                                               InterleaveStereoCompressionModel)
+    except ImportError as exc:
+        raise RuntimeError(
+            "stereo models need audiocraft >= 1.2 — please upgrade mscbox's "
+            "environment (uv pip install -U audiocraft)") from exc
+    cm = CompressionModel.get_pretrained("facebook/encodec_32khz", device=device)
+    return InterleaveStereoCompressionModel(cm)
+
+
+def _encode_clip_codes(cm, clip_path: str, device, stereo: bool) -> np.ndarray:
+    """Encode one wav to [K, T] int16 codes. Mono clips are duplicated to both
+    channels when the codec expects stereo input."""
+    import soundfile as sf
+    audio, sr = sf.read(clip_path, dtype="float32", always_2d=True)
+    wav = torch.from_numpy(audio)                     # [T, C]
+    if stereo:
+        wav = wav.T[None]                            # [1, C, T]
+        if wav.shape[1] == 1:
+            wav = wav.repeat(1, 2, 1)
+    else:
+        wav = wav.mean(axis=1)[None, None]           # [1, 1, T]
+    assert sr == cm.sample_rate, f"{clip_path}: expected {cm.sample_rate} Hz, got {sr}"
+    with torch.no_grad():
+        codes, _ = cm.encode(wav.to(device))
+    return codes[0].cpu().to(torch.int16).numpy()    # [K, T]
 
 
 def tokenize_clips(clips_index_path: str | Path | None = None,
-                   progress=print) -> dict:
-    """Encode every prepared clip with EnCodec and cache tokens as .npy [K, T] int16."""
+                   progress=print, base_model: str | None = None) -> dict:
+    """Encode every prepared clip with EnCodec and cache tokens as .npy [K, T] int16.
+
+    Pass a stereo base model (or its id) to produce the 8-codebook stereo token
+    cache used for stereo-large training; mono clips are duplicated to both
+    channels. Stereo tokens are cached separately (``*_stereo.npy``).
+    """
     from audiocraft.models import MusicGen
 
     clips_index_path = Path(clips_index_path or paths.clips_index())
@@ -239,23 +286,22 @@ def tokenize_clips(clips_index_path: str | Path | None = None,
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     _apply_audioocraft_cache()
-    model = MusicGen.get_pretrained("facebook/musicgen-small", device=device)
-    import soundfile as sf
+    stereo = "stereo" in resolve_base_model(base_model)
+    if stereo:
+        progress("stereo base selected — encoding 8-codebook stereo tokens")
+        cm = _stereo_codec(device)
+    else:
+        cm = MusicGen.get_pretrained("facebook/musicgen-small", device=device).compression_model
 
     done = skipped = 0
     t0 = time.time()
     for n, clip in enumerate(clips, 1):
-        tok_path = _clip_token_path(clip)
+        tok_path = _clip_token_path(clip, stereo)
         if tok_path.exists():
             skipped += 1
             continue
         progress(f"[{n}/{len(clips)}] {Path(clip['path']).name}")
-        audio, sr = sf.read(clip["path"], dtype="float32", always_2d=True)
-        wav = torch.from_numpy(audio.mean(axis=1))[None, None]  # mono [1, 1, T]
-        assert sr == model.sample_rate, f"unexpected sample rate {sr}"
-        with torch.no_grad():
-            codes, _ = model.compression_model.encode(wav.to(device))
-        np.save(tok_path, codes[0].cpu().to(torch.int16).numpy())  # [K, T]
+        np.save(tok_path, _encode_clip_codes(cm, clip["path"], device, stereo))
         done += 1
 
     progress(f"tokenized {done} clips ({skipped} already cached) in {time.time()-t0:.1f}s")
@@ -295,12 +341,32 @@ def train_lora(
     from audiocraft.modules.conditioners import ConditioningAttributes
 
     # ---- gather training data -------------------------------------------------
+    base_model = resolve_base_model(base_model)
+    # stereo bases train on 8-codebook tokens — a separate cache from the mono
+    # tokens prepare produces, encoded on demand below
+    stereo = "stereo" in base_model
+    progress(f"base model: {base_model}")
+    if stereo:
+        progress("stereo base — encoding 8-codebook stereo tokens as needed (one-time)")
+
     clips_index_path = Path(clips_index_path or paths.clips_index())
     index = json.loads(Path(clips_index_path).read_text(encoding="utf-8"))
     captions = _load_captions_for_tokens(clips_index_path)
-    samples = []  # (token_array, caption)
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    _apply_audioocraft_cache()
+    stereo_cm = _stereo_codec(device) if stereo else None
+    samples = []  # (token_path, caption)
     for clip in index["clips"]:
-        tok_path = _clip_token_path(clip)
+        tok_path = _clip_token_path(clip, stereo)
+        if not tok_path.exists() and stereo_cm is not None:
+            # encode this clip's stereo tokens now and cache for next time
+            try:
+                tok_path.parent.mkdir(parents=True, exist_ok=True)
+                np.save(tok_path,
+                        _encode_clip_codes(stereo_cm, clip["path"], device, True))
+            except Exception as exc:
+                progress(f"skipping {Path(clip['path']).name}: {exc}")
+                continue
         if not tok_path.exists():
             continue
         codes = np.load(tok_path)          # [K, T]
@@ -310,17 +376,14 @@ def train_lora(
         cid = hashlib.sha1(clip["path"].encode("utf-8")).hexdigest()[:16]
         samples.append((tok_path, captions.get(cid, "")))
     if not samples:
-        raise RuntimeError("No tokenized clips found — run `mscbox tokenize` first")
+        raise RuntimeError("No usable clips found — prepare the library first "
+                           "(Load Folder → Prepare)")
 
     n_uncaptioned = sum(1 for _, c in samples if not c)
     progress(f"{len(samples)} training clips ({n_uncaptioned} without captions)")
 
     # ---- model + LoRA ----------------------------------------------------------
-    base_model = resolve_base_model(base_model)
-    progress(f"base model: {base_model}")
     ensure_base_model(base_model, progress)
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    _apply_audioocraft_cache()
     model = MusicGen.get_pretrained(base_model, device=device)
     injected = inject_lora(model, rank=rank, alpha=alpha)
     lm = model.lm

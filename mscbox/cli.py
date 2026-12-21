@@ -37,7 +37,8 @@ def cmd_prepare(args: argparse.Namespace) -> int:
 
 def cmd_tokenize(args: argparse.Namespace) -> int:
     from .training import tokenize_clips
-    result = tokenize_clips(clips_index_path=Path(args.clips) / "clips.json")
+    result = tokenize_clips(clips_index_path=Path(args.clips) / "clips.json",
+                            base_model=getattr(args, "base_model", None))
     print(result)
     return 0
 
@@ -51,6 +52,7 @@ def cmd_train(args: argparse.Namespace) -> int:
         rank=args.rank,
         batch_size=args.batch_size,
         clips_index_path=Path(args.clips) / "clips.json",
+        base_model=args.base_model,
     )
     return 0
 
@@ -149,6 +151,9 @@ def main(argv: list[str] | None = None) -> int:
     for name, fn in (("tokenize", cmd_tokenize), ("adapters", cmd_adapters)):
         p = sub.add_parser(name)
         p.add_argument("--clips", default=str(paths.clips_dir()))
+        if name == "tokenize":
+            p.add_argument("--base-model", default=None,
+                           help="base model to tokenize for (stereo bases produce 8-codebook tokens)")
         p.set_defaults(func=fn)
 
     p_train = sub.add_parser("train", help="Fine-tune a LoRA adapter on prepared clips")
@@ -157,6 +162,8 @@ def main(argv: list[str] | None = None) -> int:
     p_train.add_argument("--lr", type=float, default=1e-4)
     p_train.add_argument("--rank", type=int, default=8)
     p_train.add_argument("--batch-size", type=int, default=4)
+    p_train.add_argument("--base-model", default="facebook/musicgen-small",
+                         help="base model to fine-tune (small/medium/large/stereo-large or a full HF id)")
     p_train.add_argument("--clips", default=str(paths.clips_dir()))
     p_train.set_defaults(func=cmd_train)
 

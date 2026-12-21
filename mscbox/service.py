@@ -48,7 +48,7 @@ class GenerateRequest(BaseModel):
     temperature: float = Field(default=1.0, ge=0.5, le=1.5)
     cfg_coef: float = Field(default=3.0, ge=1.0, le=8.0)  # prompt adherence / guidance
     seed: int | None = Field(default=None, ge=0)  # null = random; reuse a seed to regenerate similar output
-    base_model: str | None = None  # "small"/"medium" — ignored when an adapter pins its own base
+    base_model: str | None = None  # "small"/"medium"/"large"/"stereo-large" — ignored when an adapter pins its own base
     extend_from: str | None = None  # filename in the output dir to continue from (audio continuation)
     # --- alternative engine (ACE-Step 1.5); MusicGen ignores these ---
     engine: Literal["musicgen", "acestep"] = "musicgen"
@@ -1040,6 +1040,12 @@ def create_app(manifest_path: str | Path | None = None,
         {"key": "musicgen-medium", "model_id": "facebook/musicgen-medium",
          "label": "musicgen-medium",
          "desc": "Base model — better long-form coherence (~3.2 GB)"},
+        {"key": "musicgen-large", "model_id": "facebook/musicgen-large",
+         "label": "musicgen-large",
+         "desc": "Base model — highest quality, slowest (~6.5 GB)"},
+        {"key": "musicgen-stereo-large", "model_id": "facebook/musicgen-stereo-large",
+         "label": "musicgen-stereo-large",
+         "desc": "Base model — true stereo output, slowest (~6.7 GB)"},
         {"key": "clap", "model_id": "laion/clap-htsat-fused",
          "label": "CLAP",
          "desc": "Caption engine — fast phrase suggestions (~2 GB)"},
