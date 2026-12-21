@@ -88,33 +88,58 @@
   <!-- Training / adapter library view -->
   <section id="view-train" hidden>
     <div class="train-panel">
-      <h2>Fine-tune on your clips</h2>
-      <p class="muted">Trains a small LoRA adapter on the prepared, tokenized clip set.
-         Captions come from your Library tab. Prepare &amp; tokenize first if needed.</p>
-      <div id="dataset-status" class="muted">loading dataset status…</div>
+      <h2>Fine-tune on your music</h2>
+      <p class="muted">Train an adapter on your library. <b>MusicGen</b> trains on prepared, tokenized 30s clips;
+         <b>ACE-Step</b> trains LoRA/LoKr adapters directly on the full tracks using your captions.</p>
       <div class="train-form">
-        <button id="btn-prepare" title="Normalize, slice, and cache EnCodec tokens for all included tracks">Prepare &amp; tokenize library</button>
-      </div>
-      <pre id="prep-log" hidden></pre>
-      <p id="base-model-hint" class="muted small" hidden></p>
-      <div class="train-form">
+        <label>Train engine
+          <select id="train-engine" title="MusicGen: clip-based LoRA on the tokenized clip set. ACE-Step: LoRA/LoKr on full tracks — needs the ACE-Step engine installed under Settings → Engines.">
+            <option value="musicgen">MusicGen (clip LoRA)</option>
+            <option value="acestep">ACE-Step (full-track LoRA/LoKr)</option>
+          </select>
+        </label>
         <label>Adapter name
           <input id="train-name" type="text" placeholder="e.g. my-style-v1">
         </label>
-        <label>Steps <input id="train-steps" type="number" min="10" value="500"></label>
-        <label>LR <input id="train-lr" type="number" step="0.00005" min="0.00001" max="0.01" value="0.0003"></label>
-        <label>Rank <input id="train-rank" type="number" min="2" max="64" step="2" value="8"></label>
-        <label>Batch <input id="train-batch" type="number" min="1" max="32" value="4"></label>
-        <label>Base model
-          <select id="train-base">
-            <option value="small">musicgen-small</option>
-            <option value="medium">musicgen-medium</option>
-            <option value="large">musicgen-large</option>
-            <option value="stereo-large">musicgen-stereo-large</option>
-          </select>
-        </label>
         <button id="btn-train">Start training</button>
         <button id="btn-stop-train" hidden title="Stop after the current step and save the adapter with everything trained so far">■ Stop training</button>
+      </div>
+      <div id="train-mg-block">
+        <div id="dataset-status" class="muted">loading dataset status…</div>
+        <div class="train-form">
+          <button id="btn-prepare" title="Normalize, slice, and cache EnCodec tokens for all included tracks">Prepare &amp; tokenize library</button>
+        </div>
+        <pre id="prep-log" hidden></pre>
+        <p id="base-model-hint" class="muted small" hidden></p>
+        <div class="train-form">
+          <label>Steps <input id="train-steps" type="number" min="10" value="500"></label>
+          <label>LR <input id="train-lr" type="number" step="0.00005" min="0.00001" max="0.01" value="0.0003"></label>
+          <label>Rank <input id="train-rank" type="number" min="2" max="64" step="2" value="8"></label>
+          <label>Batch <input id="train-batch" type="number" min="1" max="32" value="4"></label>
+          <label>Base model
+            <select id="train-base">
+              <option value="small">musicgen-small</option>
+              <option value="medium">musicgen-medium</option>
+              <option value="large">musicgen-large</option>
+              <option value="stereo-large">musicgen-stereo-large</option>
+            </select>
+          </label>
+        </div>
+      </div>
+      <div id="train-ace-block" hidden>
+        <p class="muted small">Trains on the full tracks in your library using their captions — no prepare/tokenize needed.
+           LoKr is much faster than LoRA (minutes instead of hours) and captures style well; LoRA is the classic method.</p>
+        <div class="train-form">
+          <label>Method
+            <select id="train-ace-method">
+              <option value="lokr">LoKr (fast)</option>
+              <option value="lora">LoRA</option>
+            </select>
+          </label>
+          <label>Epochs <input id="train-ace-epochs" type="number" min="10" max="5000" value="500" title="10–20 tracks → ~800 epochs; larger libraries → ~500"></label>
+          <label>LR <input id="train-ace-lr" type="number" step="0.001" min="0" placeholder="method default" title="Leave empty for the method default (LoKr 0.03, LoRA 0.0001)"></label>
+          <label>Batch <input id="train-ace-batch" type="number" min="1" max="8" value="1"></label>
+        </div>
       </div>
       <div id="train-status" class="muted"></div>
       <pre id="train-log" hidden></pre>
@@ -122,7 +147,7 @@
     <div class="adapter-panel">
       <h2>Adapters</h2>
       <table id="adapter-table">
-        <thead><tr><th>Name</th><th>Steps</th><th>Clips</th><th>Created</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Engine</th><th>Steps</th><th>Clips</th><th>Created</th><th></th></tr></thead>
         <tbody id="adapter-body"></tbody>
       </table>
     </div>
@@ -159,6 +184,7 @@
         <label>Key
           <input id="ace-key" type="text" maxlength="30" placeholder="e.g. C major" title="Optional key/scale hint">
         </label>
+        <label id="ace-scale-row" hidden>LoRA strength <input id="ace-lora-scale" type="number" min="0.1" max="1" step="0.05" value="1" title="How strongly the adapter is applied — lower it to blend the adapter with the base model"></label>
       </div>
       <details class="advanced">
         <summary>Advanced sampling</summary>

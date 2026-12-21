@@ -45,6 +45,7 @@ class GenerateRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=500)
     duration_s: float = Field(default=10.0, ge=2.0, le=600.0)  # up to 10 minutes
     adapter: str | None = None  # name from the adapter library; null = base model
+    adapter_scale: float | None = Field(default=None, ge=0.0, le=1.0)  # ACE-Step LoRA strength (1.0 = as trained)
     temperature: float = Field(default=1.0, ge=0.5, le=1.5)
     cfg_coef: float = Field(default=3.0, ge=1.0, le=8.0)  # prompt adherence / guidance
     seed: int | None = Field(default=None, ge=0)  # null = random; reuse a seed to regenerate similar output
@@ -65,6 +66,16 @@ class TrainRequest(BaseModel):
     lr: float = Field(default=1e-4, gt=0.0, lt=0.01)
     rank: int = Field(default=8, ge=2, le=64)
     batch_size: int = Field(default=4, ge=1, le=32)
+
+
+class AceStepTrainRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=80, pattern=r"^[\w .-]+$")
+    method: Literal["lora", "lokr"] = "lora"
+    epochs: int = Field(default=500, ge=10, le=5000)
+    lr: float | None = Field(default=None, gt=0.0, lt=1.0)  # null = method default
+    batch_size: int = Field(default=1, ge=1, le=8)
+    rank: int = Field(default=64, ge=2, le=256)
+    alpha: int = Field(default=128, ge=2, le=512)
 
 
 class MoveModelsRequest(BaseModel):
@@ -646,18 +657,28 @@ def create_app(manifest_path: str | Path | None = None,
     @app.get("/api/adapters")
     def list_adapters():
         from .training import list_adapters as _list
-        return {"adapters": _list()}
+        from . import acestep_train
+        out = []
+        for a in _list():
+            a["engine"] = "musicgen"
+            out.append(a)
+        out.extend(acestep_train.list_acestep_adapters())
+        return {"adapters": out}
 
     @app.delete("/api/adapters/{name}")
     def delete_adapter(name: str):
-        d = paths.adapters_dir() / name
-        if not d.is_dir():
-            raise HTTPException(404, "Unknown adapter")
         import shutil
-        shutil.rmtree(d)
-        with jobs_lock:
-            state["models_cached"].pop(name, None)
-        return {"ok": True}
+        d = paths.adapters_dir() / name
+        if d.is_dir():
+            shutil.rmtree(d)
+            with jobs_lock:
+                state["models_cached"].pop(name, None)
+            return {"ok": True}
+        ad = paths.acestep_adapters_dir() / name
+        if ad.is_dir():
+            shutil.rmtree(ad)
+            return {"ok": True}
+        raise HTTPException(404, "Unknown adapter")
 
     # ---- API: training --------------------------------------------------------
     def _run_train(job_id: str, req: TrainRequest):
@@ -698,6 +719,76 @@ def create_app(manifest_path: str | Path | None = None,
             with jobs_lock:
                 state["train_busy"] = False
 
+    # ---- API: ACE-Step training (full-track LoRA/LoKr via the engine server) ---
+    def _run_acestep_train(job_id: str, req: AceStepTrainRequest):
+        from . import acestep_train
+        cancel_ev = threading.Event()
+        state["cancel_events"][job_id] = cancel_ev
+        try:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="training", log=[])
+                state["train_busy"] = True
+
+            def job_log(msg: str):
+                with jobs_lock:
+                    lg = list(state["jobs"][job_id].get("log") or [])
+                    lg.append(msg)
+                    state["jobs"][job_id]["log"] = lg[-20:]
+
+            st = acestep.status(state["settings"], state.get("acestep_proc"),
+                                state.get("acestep_port"))
+            if not st["installed"]:
+                raise acestep.AceStepError(
+                    "ACE-Step engine is not installed — open Settings → Engines "
+                    "and install it first")
+            if not st["server_running"]:
+                job_log("starting ACE-Step server (first model load can take a minute)…")
+                proc, port = acestep.start_server(
+                    acestep.engine_dir(state["settings"]), log=job_log)
+                state["acestep_proc"], state["acestep_port"] = proc, port
+            else:
+                port = st.get("port") or acestep.API_PORT
+
+            tracks = _load_manifest().get("tracks", [])
+            meta = acestep_train.run_acestep_training(
+                name=req.name, method=req.method, port=port, tracks=tracks,
+                epochs=req.epochs, lr=req.lr, batch_size=req.batch_size,
+                rank=req.rank, alpha=req.alpha,
+                progress=job_log,
+                should_stop=lambda: cancel_ev.is_set())
+            with jobs_lock:
+                state["jobs"][job_id].update(
+                    status="done", metadata=meta, engine="acestep",
+                    adapter_name=req.name)
+        except acestep_train.Stopped:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="cancelled")
+        except Exception as e:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+        finally:
+            state["cancel_events"].pop(job_id, None)
+            with jobs_lock:
+                state["train_busy"] = False
+
+    @app.post("/api/acestep/train")
+    def start_acestep_train(req: AceStepTrainRequest):
+        tracks = _load_manifest().get("tracks", [])
+        n_inc = sum(1 for t in tracks if t.get("included", True) and t.get("path"))
+        if n_inc < 1:
+            raise HTTPException(409, "No included tracks in the library — scan a folder first")
+        with jobs_lock:
+            if state["train_busy"]:
+                raise HTTPException(409, "Another training run is already in progress")
+        job_id = uuid.uuid4().hex[:8]
+        with jobs_lock:
+            state["jobs"][job_id] = {"status": "queued", "kind": "acestep-train",
+                                     "adapter_name": req.name, "engine": "acestep",
+                                     "log": []}
+        threading.Thread(target=_run_acestep_train, args=(job_id, req),
+                         daemon=True).start()
+        return {"job_id": job_id}
+
     @app.post("/api/train")
     def start_train(req: TrainRequest):
         clips_index = paths.clips_index()
@@ -736,7 +827,7 @@ def create_app(manifest_path: str | Path | None = None,
         try:
             with jobs_lock:
                 state["jobs"][job_id].update(status="generating", log=[],
-                                             engine="acestep", adapter=None)
+                                             engine="acestep", adapter=req.adapter)
             st = acestep.status(state["settings"], state.get("acestep_proc"),
                                 state.get("acestep_port"))
             if not st["installed"]:
@@ -757,6 +848,40 @@ def create_app(manifest_path: str | Path | None = None,
                 state["acestep_proc"], state["acestep_port"] = proc, port
             else:
                 port = st.get("port") or acestep.API_PORT
+
+            # make sure the server has exactly the requested adapter loaded
+            if req.adapter:
+                from . import acestep_train
+                apath = acestep_train.adapter_path(req.adapter)
+                if apath is None:
+                    raise acestep.AceStepError(
+                        f"Unknown ACE-Step adapter '{req.adapter}'")
+                try:
+                    ls = acestep.lora_status(port)
+                except acestep.AceStepError:
+                    ls = {}
+                loaded_now = str(ls.get("active_adapter") or "")
+                if not ls.get("lora_loaded") or loaded_now != req.adapter:
+                    job_log(f"loading adapter “{req.adapter}”…")
+                    if ls.get("lora_loaded"):
+                        try:
+                            acestep.lora_unload(port)
+                        except acestep.AceStepError:
+                            pass
+                    acestep.lora_load(port, str(apath))
+                    if req.adapter_scale is not None:
+                        acestep.lora_scale(port, req.adapter_scale)
+            else:
+                try:
+                    ls = acestep.lora_status(port)
+                except acestep.AceStepError:
+                    ls = {}
+                if ls.get("lora_loaded"):
+                    job_log("unloading adapter — generating with the base model…")
+                    try:
+                        acestep.lora_unload(port)
+                    except acestep.AceStepError:
+                        pass
 
             used_seed = (req.seed if req.seed is not None
                          else int.from_bytes(uuid.uuid4().bytes[:4], "big"))
@@ -827,7 +952,7 @@ def create_app(manifest_path: str | Path | None = None,
             acestep.download_audio(port, item["file"], out_path)
 
             meta = {
-                "prompt": req.prompt, "adapter": None, "engine": "ace-step",
+                "prompt": req.prompt, "adapter": req.adapter, "engine": "ace-step",
                 "duration_s": round(float(metas.get("duration") or req.duration_s)),
                 "cfg_coef": req.cfg_coef, "steps": payload["inference_steps"],
                 "bpm": req.bpm, "key": req.key, "lyrics": req.lyrics,

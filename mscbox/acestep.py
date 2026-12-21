@@ -236,20 +236,8 @@ def stop_server(proc: subprocess.Popen | None) -> None:
 
 # ---- generation API ------------------------------------------------------------
 
-def _post_json(port: int, path: str, payload: dict, timeout: float = 30.0) -> dict:
-    req = urllib.request.Request(
-        f"http://127.0.0.1:{port}{path}",
-        data=json.dumps(payload).encode("utf-8"),
-        headers={"Content-Type": "application/json"})
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        body = json.loads(r.read().decode("utf-8"))
-    if body.get("code") != 200:
-        raise AceStepError(str(body.get("error") or f"ACE-Step {path} → {body.get('code')}"))
-    return body.get("data") or {}
-
-
 def release_task(port: int, payload: dict) -> str:
-    data = _post_json(port, "/release_task", payload)
+    data = _post(port, "/release_task", payload, timeout=30.0)
     task_id = data.get("task_id")
     if not task_id:
         raise AceStepError("ACE-Step did not return a task id")
@@ -257,7 +245,7 @@ def release_task(port: int, payload: dict) -> str:
 
 
 def query_result(port: int, task_id: str) -> dict | None:
-    data = _post_json(port, "/query_result", {"task_id_list": [task_id]})
+    data = _post(port, "/query_result", {"task_id_list": [task_id]}, timeout=30.0)
     items = data if isinstance(data, list) else [data]
     return items[0] if items else None
 
@@ -276,3 +264,95 @@ def download_audio(port: int, url_path: str, dest: Path) -> None:
         full = f"http://127.0.0.1:{port}/v1/audio?path={quote(url_path, safe='')}"
     with urllib.request.urlopen(full, timeout=120) as r, open(dest, "wb") as f:
         shutil.copyfileobj(r, f)
+
+
+# ---- training API (dataset staging, LoRA/LoKr training) -----------------------
+
+def _get_json(port: int, path: str, timeout: float = 60.0) -> dict:
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}{path}",
+                                    timeout=timeout) as r:
+            body = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.loads(e.read().decode("utf-8")).get("detail")
+        except Exception:
+            detail = None
+        raise AceStepError(str(detail or f"ACE-Step {path} → HTTP {e.code}"))
+    if body.get("code") != 200:
+        raise AceStepError(str(body.get("error") or f"ACE-Step {path} → {body.get('code')}"))
+    return body.get("data") or {}
+
+
+def _post(port: int, path: str, payload: dict, timeout: float = 120.0) -> dict:
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}{path}",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            body = json.loads(r.read().decode("utf-8"))
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.loads(e.read().decode("utf-8")).get("detail")
+        except Exception:
+            detail = None
+        raise AceStepError(str(detail or f"ACE-Step {path} → HTTP {e.code}"))
+    if body.get("code") != 200:
+        raise AceStepError(str(body.get("error") or f"ACE-Step {path} → {body.get('code')}"))
+    return body.get("data") or {}
+
+
+def dataset_scan(port: int, audio_dir: str, name: str) -> dict:
+    """Scan a staged audio directory into an ACE-Step dataset (server-side)."""
+    return _post(port, "/v1/dataset/scan", {
+        "audio_dir": audio_dir, "dataset_name": name,
+        "custom_tag": "", "tag_position": "replace", "all_instrumental": True,
+    })
+
+
+def preprocess_start(port: int, output_dir: str) -> str:
+    """Kick off async tensor preprocessing; returns a task id to poll."""
+    data = _post(port, "/v1/dataset/preprocess_async", {"output_dir": output_dir})
+    task_id = data.get("task_id")
+    if not task_id:
+        raise AceStepError("ACE-Step did not return a preprocess task id")
+    return str(task_id)
+
+
+def preprocess_status(port: int, task_id: str) -> dict:
+    return _get_json(port, f"/v1/dataset/preprocess_status/{task_id}")
+
+
+def training_start_lora(port: int, payload: dict) -> dict:
+    return _post(port, "/v1/training/start", payload)
+
+
+def training_start_lokr(port: int, payload: dict) -> dict:
+    return _post(port, "/v1/training/start_lokr", payload)
+
+
+def training_status(port: int) -> dict:
+    return _get_json(port, "/v1/training/status")
+
+
+def training_stop(port: int) -> None:
+    _post(port, "/v1/training/stop", {})
+
+
+# ---- adapter lifecycle at generation time --------------------------------------
+
+def lora_status(port: int) -> dict:
+    return _get_json(port, "/v1/lora/status")
+
+
+def lora_load(port: int, path: str) -> None:
+    _post(port, "/v1/lora/load", {"lora_path": str(path)})
+
+
+def lora_unload(port: int) -> None:
+    _post(port, "/v1/lora/unload", {})
+
+
+def lora_scale(port: int, scale: float) -> None:
+    _post(port, "/v1/lora/scale", {"scale": float(scale)})

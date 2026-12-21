@@ -781,15 +781,16 @@ $("#btn-clear-extend").addEventListener("click", () => {
 
 // ---- engine selection (MusicGen vs ACE-Step 1.5) -----------------------------
 const ENGINE_KEY = "mscbox-engine";
+let adaptersCache = [];  // last /api/adapters payload — filtered per engine
 function selectedEngine() {
   return $("#engine-select").value === "acestep" ? "acestep" : "musicgen";
 }
 function applyEngineUI() {
   const ace = selectedEngine() === "acestep";
   $("#acestep-only").hidden = !ace;
-  const sel = $("#adapter-select");
-  sel.disabled = ace;
-  sel.title = ace ? "ACE-Step does not use MusicGen adapters" : "";
+  // the adapter dropdown lists the selected engine's adapters (ACE-Step
+  // trains its own LoRA/LoKr adapters on the Train page)
+  fillAdapterSelect(adaptersCache);
   $("#temp-row").style.display = ace ? "none" : "";
   $("#cfg-name").textContent = ace ? "Guidance (CFG)" : "Prompt adherence (CFG)";
   localStorage.setItem(ENGINE_KEY, selectedEngine());
@@ -821,7 +822,9 @@ async function generate() {
         prompt: $("#prompt").value,
         duration_s: ace ? Math.max(10, +$("#duration").value) : +$("#duration").value,
         engine: selectedEngine(),
-        adapter: ace ? null : ($("#adapter-select").value || null),
+        adapter: $("#adapter-select").value || null,
+        adapter_scale: ace && $("#adapter-select").value && $("#ace-lora-scale").value !== ""
+          ? +$("#ace-lora-scale").value : undefined,
         temperature: +$("#temperature").value,
         cfg_coef: +$("#cfg-coef").value,
         seed: $("#seed").value.trim() === "" ? null : +$("#seed").value,
@@ -905,7 +908,7 @@ function currentGenSettings() {
   return {
     prompt: $("#prompt").value,
     engine: selectedEngine(),
-    adapter: selectedEngine() === "acestep" ? null : ($("#adapter-select").value || null),
+    adapter: $("#adapter-select").value || null,
     duration_s: +$("#duration").value,
     temperature: +$("#temperature").value,
     cfg_coef: +$("#cfg-coef").value,
@@ -1153,7 +1156,7 @@ async function reattachJobs() {
   for (const j of jobs) {
     if (j.kind === "prepare") watchPrepareJob(j.job_id);
     else if (j.kind === "caption") watchCaptionJob(j.job_id);
-    else if (j.kind === "train") watchTrainJob(j.job_id);
+    else if (j.kind === "train" || j.kind === "acestep-train") watchTrainJob(j.job_id);
     else if (j.kind === "scan") watchScanJob(j.job_id, j.folder);
     else if (j.kind === "move") watchMoveJob(j.job_id);
     else if (j.kind === "acestep-install") watchAceStepInstall(j.job_id);
@@ -1165,8 +1168,9 @@ async function loadAdapters() {
   try {
     const res = await fetch("/api/adapters");
     const data = await res.json();
-    renderAdapters(data.adapters || []);
-    fillAdapterSelect(data.adapters || []);
+    adaptersCache = data.adapters || [];
+    renderAdapters(adaptersCache);
+    fillAdapterSelect(adaptersCache);
   } catch { /* offline; leave lists as-is */ }
 }
 
@@ -1176,20 +1180,23 @@ function renderAdapters(adapters) {
   if (!adapters.length) {
     const tr = document.createElement("tr");
     const td = document.createElement("td");
-    td.colSpan = 5; td.className = "muted";
+    td.colSpan = 6; td.className = "muted";
     td.textContent = "No adapters yet — train one above.";
     tr.appendChild(td); body.appendChild(tr);
     return;
   }
   for (const a of adapters) {
     const meta = a.metadata || {};
+    const ace = a.engine === "acestep";
     const tr = document.createElement("tr");
     const partial = meta.stopped_early && meta.steps_completed != null
       ? ` (${meta.steps_completed}/${meta.steps})` : "";
     const cells = [
       a.name + (a.has_weights ? "" : " (no weights!)"),
-      `${meta.steps ?? "–"}${partial}`,
-      meta.dataset?.n_clips ?? "–",
+      ace ? `ACE-Step${meta.method ? ` (${String(meta.method).toUpperCase()})` : ""}` : "MusicGen",
+      ace ? `${meta.epochs ?? "–"} ep${meta.stopped_early && meta.epochs_completed != null ? ` (${meta.epochs_completed} done)` : ""}${partial}`
+          : `${meta.steps ?? "–"}${partial}`,
+      ace ? (meta.n_tracks != null ? `${meta.n_tracks} tracks` : "–") : (meta.dataset?.n_clips ?? "–"),
       (meta.created_at || "").replace("T", " ").slice(0, 19),
     ];
     for (const c of cells) {
@@ -1213,22 +1220,33 @@ function renderAdapters(adapters) {
   }
 }
 
-// the last adapter you generate with becomes the default for next time
-const ADAPTER_KEY = "mscbox.lastAdapter";
+// the last adapter you generate with becomes the default for next time —
+// remembered per engine, and the dropdown only lists the selected engine's adapters
+function adapterKey() { return "mscbox.lastAdapter." + selectedEngine(); }
 function fillAdapterSelect(adapters) {
   const sel = $("#adapter-select");
-  const current = sel.value || localStorage.getItem(ADAPTER_KEY) || "";
+  const engine = selectedEngine();
+  const current = sel.value || localStorage.getItem(adapterKey()) || "";
   sel.innerHTML = '<option value="">Base model</option>';
-  for (const a of adapters.filter((x) => x.has_weights)) {
+  for (const a of (adapters || adaptersCache).filter((x) => x.has_weights
+      && (x.engine || "musicgen") === engine)) {
     const opt = document.createElement("option");
     opt.value = a.name;
     opt.textContent = a.name;
     sel.appendChild(opt);
   }
   if ([...sel.options].some((o) => o.value === current)) sel.value = current;
+  updateScaleRow();
+}
+function updateScaleRow() {
+  // the LoRA strength control only matters for ACE-Step with an adapter picked
+  const show = selectedEngine() === "acestep" && !!$("#adapter-select").value;
+  const row = $("#ace-scale-row");
+  if (row) row.hidden = !show;
 }
 $("#adapter-select").addEventListener("change", (e) => {
-  localStorage.setItem(ADAPTER_KEY, e.target.value || "");
+  localStorage.setItem(adapterKey(), e.target.value || "");
+  updateScaleRow();
 });
 
 let trainTimer;
@@ -1269,10 +1287,17 @@ function watchTrainJob(jobId) {
       activeTrainJob = null;
       stopBtn.hidden = true;
       const m = j.metadata || {};
-      const partial = m.stopped_early
-        ? ` — stopped early at ${m.steps_completed}/${m.steps} steps` : "";
-      status.textContent =
-        `✓ done — “${j.adapter_name || "adapter"}” saved (${m.train_loss_first10 ?? "?"} → ${m.train_loss_last10 ?? "?"} loss)${partial}`;
+      if (j.engine === "acestep") {
+        const partial = m.stopped_early && m.epochs_completed != null
+          ? ` — stopped early at ${m.epochs_completed}/${m.epochs} epochs` : "";
+        status.textContent =
+          `✓ done — “${j.adapter_name || "adapter"}” saved (${String(m.method || "lora").toUpperCase()}, ${m.epochs_completed ?? m.epochs ?? "?"} epochs, ${m.n_tracks ?? "?"} tracks)${partial}`;
+      } else {
+        const partial = m.stopped_early
+          ? ` — stopped early at ${m.steps_completed}/${m.steps} steps` : "";
+        status.textContent =
+          `✓ done — “${j.adapter_name || "adapter"}” saved (${m.train_loss_first10 ?? "?"} → ${m.train_loss_last10 ?? "?"} loss)${partial}`;
+      }
       btn.disabled = false;
       loadAdapters();
     } else if (j.status === "cancelled") {
@@ -1309,18 +1334,27 @@ async function startTrain() {
   $("#train-log").hidden = false;
   status.textContent = "starting training job…";
 
+  const ace = $("#train-engine").value === "acestep";
+  const body = ace ? {
+    name,
+    method: $("#train-ace-method").value,
+    epochs: +$("#train-ace-epochs").value,
+    lr: $("#train-ace-lr").value.trim() === "" ? null : +$("#train-ace-lr").value,
+    batch_size: +$("#train-ace-batch").value,
+  } : {
+    name,
+    base_model: $("#train-base").value,
+    steps: +$("#train-steps").value,
+    lr: +$("#train-lr").value,
+    rank: +$("#train-rank").value,
+    batch_size: +$("#train-batch").value,
+  };
+
   try {
-    const res = await fetch("/api/train", {
+    const res = await fetch(ace ? "/api/acestep/train" : "/api/train", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        name,
-        base_model: $("#train-base").value,
-        steps: +$("#train-steps").value,
-        lr: +$("#train-lr").value,
-        rank: +$("#train-rank").value,
-        batch_size: +$("#train-batch").value,
-      }),
+      body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
     watchTrainJob((await res.json()).job_id);
@@ -1334,6 +1368,18 @@ async function startTrain() {
 }
 
 $("#btn-train").addEventListener("click", startTrain);
+
+// train engine toggle: MusicGen (clip LoRA) vs ACE-Step (full-track LoRA/LoKr)
+const TRAIN_ENGINE_KEY = "mscbox.trainEngine";
+function applyTrainEngineUI() {
+  const ace = $("#train-engine").value === "acestep";
+  $("#train-mg-block").hidden = ace;
+  $("#train-ace-block").hidden = !ace;
+  localStorage.setItem(TRAIN_ENGINE_KEY, $("#train-engine").value);
+}
+$("#train-engine").addEventListener("change", applyTrainEngineUI);
+if (localStorage.getItem(TRAIN_ENGINE_KEY) === "acestep") $("#train-engine").value = "acestep";
+applyTrainEngineUI();
 
 // ---------- tabs (each tab is its own page via URL hash) ------------------------
 
