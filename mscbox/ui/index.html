@@ -196,6 +196,7 @@
         <nav class="settings-nav">
           <a href="#settings-models">Model settings</a>
           <a href="#settings-downloads">Downloaded models</a>
+          <a href="#settings-discover">Discover models</a>
           <a href="#settings-terms">Terms &amp; License</a>
         </nav>
       </aside>
@@ -235,6 +236,25 @@
           <table class="models-table">
             <thead><tr><th>Model</th><th class="col-size">Size</th><th class="col-status">Status</th><th class="col-act"></th></tr></thead>
             <tbody id="models-body"></tbody>
+          </table>
+        </section>
+
+        <section id="settings-discover" class="settings-group">
+          <h3>Discover models</h3>
+          <p class="muted small">Search Hugging Face for text-to-audio models and download them into your model folder. Downloads are resumable — cancel and re-download to continue where you left off. Gated models need a Hugging Face token (stored locally on this machine only).</p>
+          <div class="settings-folder-row">
+            <input id="hf-search-q" class="settings-input" placeholder="Search text-to-audio models — e.g. ace-step, music, audio" spellcheck="false">
+            <button id="btn-hf-search" class="settings-btn primary" type="button">Search</button>
+          </div>
+          <div class="settings-folder-row">
+            <label for="hf-token" style="white-space:nowrap">HF token</label>
+            <input id="hf-token" class="settings-input" type="password" placeholder="Optional — only for gated models" spellcheck="false">
+            <button id="btn-save-token" class="settings-btn" type="button">Save</button>
+          </div>
+          <p class="muted small" id="hf-status"></p>
+          <table class="models-table" id="hf-results" hidden>
+            <thead><tr><th>Model</th><th class="col-size">Size</th><th class="col-status">Stats</th><th class="col-act"></th></tr></thead>
+            <tbody id="hf-results-body"></tbody>
           </table>
         </section>
 

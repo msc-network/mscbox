@@ -14,6 +14,8 @@ import json
 import re
 import threading
 import time
+import urllib.parse
+import urllib.request
 import uuid
 from pathlib import Path
 
@@ -66,6 +68,11 @@ class SettingsUpdate(BaseModel):
     base_model: str | None = None
     caption_engine: str | None = None  # "clap" (default) or "moss"
     model_dir: str | None = None  # optional models-folder override (empty clears)
+    hf_token: str | None = None  # optional Hugging Face token (empty clears); stored locally only
+
+
+class HfDownloadRequest(BaseModel):
+    model_id: str = Field(min_length=3, max_length=200)
 
 
 def create_app(manifest_path: str | Path | None = None,
@@ -84,12 +91,13 @@ def create_app(manifest_path: str | Path | None = None,
     state = {"manifest": None, "models_cached": {}, "jobs": {}, "cancel_events": {},
              "train_busy": False, "prep_busy": False, "cap_busy": False,
              "settings": {"base_model": "small", "caption_engine": "clap",
-                          "model_dir": ""}}
+                          "model_dir": "", "hf_token": ""}}
     try:
         if settings_path.exists():
             loaded = json.loads(settings_path.read_text(encoding="utf-8"))
             state["settings"].update({k: v for k, v in loaded.items()
-                                      if k in ("base_model", "caption_engine", "model_dir")})
+                                      if k in ("base_model", "caption_engine",
+                                               "model_dir", "hf_token")})
     except (OSError, json.JSONDecodeError):
         pass
     jobs_lock = threading.Lock()
@@ -862,24 +870,47 @@ def create_app(manifest_path: str | Path | None = None,
     @app.get("/api/models")
     def list_models():
         out = []
+        known_roots = set()
         for m in KNOWN_MODELS:
             root = _model_repo_dir(m["model_id"])
+            known_roots.add(root.name)
             size = _dir_size(root) if root.is_dir() else 0
             out.append({**m, "installed": size > 0, "size_bytes": size})
+        # anything else already sitting in the cache (e.g. downloaded via Discover)
+        hub = paths.hub_cache_dir()
+        if hub.is_dir():
+            for d in sorted(hub.glob("models--*")):
+                if d.name in known_roots:
+                    continue
+                size = _dir_size(d)
+                if size <= 0:
+                    continue
+                mid = d.name[len("models--"):].replace("--", "/", 1)
+                out.append({"key": d.name, "model_id": mid, "label": mid,
+                            "desc": "downloaded via Discover",
+                            "installed": True, "size_bytes": size, "extra": True})
         return {"models": out, "cache_dir": str(paths.hub_cache_dir())}
 
     @app.delete("/api/models/{key}")
     def delete_model(key: str):
         m = next((x for x in KNOWN_MODELS if x["key"] == key), None)
-        if m is None:
+        if m is not None:
+            root = _model_repo_dir(m["model_id"])
+            label = m["label"]
+        elif re.fullmatch(r"models--[\w.\-]+(--[\w.\-]+)+", key) \
+                and (paths.hub_cache_dir() / key).is_dir():
+            # arbitrary model downloaded via Discover — key is its cache dir name
+            root = paths.hub_cache_dir() / key
+            label = key[len("models--"):].replace("--", "/")
+        else:
             raise HTTPException(404, "Unknown model")
-        root = _model_repo_dir(m["model_id"])
         if not root.is_dir():
-            raise HTTPException(404, f"{m['label']} is not downloaded")
+            raise HTTPException(404, f"{label} is not downloaded")
         with jobs_lock:
             active = [j for j in state["jobs"].values()
                       if j.get("status") in ("queued", "picking", "preparing",
-                                             "training", "generating", "captioning")]
+                                             "training", "generating", "captioning",
+                                             "downloading")]
             if active:
                 raise HTTPException(
                     409, "A job is still running — stop or wait for it before deleting models")
@@ -894,11 +925,132 @@ def create_app(manifest_path: str | Path | None = None,
             for k in [k for k in state["models_cached"] if m["model_id"] in k]:
                 state["models_cached"].pop(k, None)
         from . import captioning
-        if key == "clap":
-            captioning.unload(clap=True)
-        elif key in ("moss-4b", "moss-8b"):
-            captioning.unload(moss_model_id=m["model_id"])
+        if m is not None:
+            if key == "clap":
+                captioning.unload(clap=True)
+            elif key in ("moss-4b", "moss-8b"):
+                captioning.unload(moss_model_id=m["model_id"])
         return {"ok": True, "freed_bytes": freed}
+
+    # ---- API: Hugging Face search + download --------------------------------
+    HF_MODEL_ID_RE = re.compile(r"^[\w.\-]{1,96}/[\w.\-]{1,96}$")
+
+    def _hf_api(path: str, params: dict):
+        url = "https://huggingface.co/api/" + path
+        if params:
+            url += "?" + urllib.parse.urlencode(params)
+        req = urllib.request.Request(url, headers={"User-Agent": "mscbox"})
+        token = (state["settings"].get("hf_token") or "").strip()
+        if token:
+            req.add_header("Authorization", "Bearer " + token)
+        with urllib.request.urlopen(req, timeout=25) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    def _human(n: int) -> str:
+        gb = n / 1e9
+        return f"{gb:.1f} GB" if gb >= 1 else f"{max(1, round(n / 1e6))} MB"
+
+    def _remote_size(model_id: str) -> int:
+        try:
+            d = _hf_api(f"models/{model_id}", {"blobs": "true"})
+            return sum(s.get("size") or 0 for s in d.get("siblings", []))
+        except Exception:
+            return 0
+
+    @app.get("/api/hf/search")
+    def hf_search(q: str = "", limit: int = 20):
+        """Search Hugging Face for text-to-audio models (proxied, token stays server-side)."""
+        limit = max(1, min(limit, 50))
+        params = {"pipeline_tag": "text-to-audio", "sort": "downloads", "limit": limit}
+        if q.strip():
+            params["search"] = q.strip()
+        try:
+            results = _hf_api("models", params)
+        except Exception as e:
+            raise HTTPException(502, f"Hugging Face search failed: {e}")
+        if not isinstance(results, list):
+            raise HTTPException(502, "Unexpected response from Hugging Face")
+        out = []
+        for m in results[:limit]:
+            mid = m.get("id", "")
+            if not HF_MODEL_ID_RE.match(mid):
+                continue
+            root = _model_repo_dir(mid)
+            local = _dir_size(root) if root.is_dir() else 0
+            out.append({"id": mid, "downloads": m.get("downloads", 0),
+                        "likes": m.get("likes", 0), "gated": bool(m.get("gated")),
+                        "last_modified": m.get("lastModified"),
+                        "installed": local > 0, "size_bytes": local})
+        # fill in remote sizes for models not downloaded locally (best effort)
+        missing = [m for m in out if not m["installed"]][:12]
+        if missing:
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=min(12, len(missing))) as ex:
+                sizes = list(ex.map(lambda m: _remote_size(m["id"]), missing))
+            for m, sz in zip(missing, sizes):
+                m["remote_size_bytes"] = sz
+        return {"models": out,
+                "token_set": bool((state["settings"].get("hf_token") or "").strip())}
+
+    def _run_hf_download(job_id: str, model_id: str):
+        from huggingface_hub import hf_hub_download
+        root = _model_repo_dir(model_id)
+        stop = state["cancel_events"].get(job_id)
+        token = (state["settings"].get("hf_token") or "").strip() or None
+        try:
+            with jobs_lock:
+                state["jobs"][job_id]["status"] = "downloading"
+            info = _hf_api(f"models/{model_id}", {})
+            files = [s["rfilename"] for s in info.get("siblings", [])
+                     if s.get("rfilename") and not s["rfilename"].endswith((".gitattributes", "README.md"))]
+            if not files:
+                raise ValueError(f"no downloadable files listed for {model_id}")
+            for i, fn in enumerate(files):
+                if stop is not None and stop.is_set():
+                    raise JobCancelled()
+                hf_hub_download(model_id, fn, cache_dir=str(paths.hub_cache_dir()),
+                                token=token)
+                size = _dir_size(root) if root.is_dir() else 0
+                with jobs_lock:
+                    state["jobs"][job_id]["log"] = [
+                        f"{model_id}: file {i + 1}/{len(files)} — {_human(size)} downloaded"]
+            size = _dir_size(root) if root.is_dir() else 0
+            with jobs_lock:
+                state["jobs"][job_id].update(
+                    status="done", metadata={"size_bytes": size, "model_id": model_id})
+        except JobCancelled:
+            with jobs_lock:
+                state["jobs"][job_id].update(
+                    status="done", metadata={"cancelled": True, "model_id": model_id,
+                                             "note": "stopped early — cached files kept; "
+                                                     "downloading again resumes where it left off"})
+        except Exception as e:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+        finally:
+            with jobs_lock:
+                state["cancel_events"].pop(job_id, None)
+
+    @app.post("/api/hf/download")
+    def hf_download(req: HfDownloadRequest):
+        mid = req.model_id.strip()
+        if not HF_MODEL_ID_RE.match(mid):
+            raise HTTPException(400, f"Invalid model id: {mid}")
+        root = _model_repo_dir(mid)
+        if root.is_dir() and _dir_size(root) > 0:
+            raise HTTPException(409, f"{mid} is already downloaded")
+        with jobs_lock:
+            active = [j for j in state["jobs"].values()
+                      if j.get("kind") == "download"
+                      and j.get("status") not in ("done", "error")]
+            if active:
+                raise HTTPException(409, "Another download is already running")
+            job_id = uuid.uuid4().hex[:8]
+            state["jobs"][job_id] = {"status": "queued", "kind": "download",
+                                     "model_id": mid, "log": []}
+            state["cancel_events"][job_id] = threading.Event()
+        threading.Thread(target=_run_hf_download, args=(job_id, mid), daemon=True).start()
+        return {"job_id": job_id}
 
     @app.post("/api/settings")
     def update_settings(upd: SettingsUpdate):
@@ -915,6 +1067,8 @@ def create_app(manifest_path: str | Path | None = None,
                 next((k for k, v in BASE_MODELS.items() if v == resolved), resolved))
         if upd.model_dir is not None:
             state["settings"]["model_dir"] = upd.model_dir.strip()
+        if upd.hf_token is not None:
+            state["settings"]["hf_token"] = upd.hf_token.strip()
         settings_path.write_text(json.dumps(state["settings"], indent=2), encoding="utf-8")
         return dict(state["settings"])
 
@@ -1013,7 +1167,7 @@ def create_app(manifest_path: str | Path | None = None,
     def active_jobs():
         """Jobs still running — lets the UI reattach after a page refresh."""
         active = {"queued", "picking", "preparing", "tokenizing",
-                  "captions", "training", "scanning"}
+                  "captions", "training", "scanning", "downloading"}
         with jobs_lock:
             return {"jobs": [
                 {"job_id": jid,

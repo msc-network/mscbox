@@ -1283,6 +1283,8 @@ async function loadSettings() {
     initTrainBase();
     const md = $("#set-model-dir");
     if (md) md.value = appSettings.model_dir || "";
+    const tok = $("#hf-token");
+    if (tok && appSettings.hf_token) tok.placeholder = "•••• stored — enter to replace";
     loadModels();
     loadCaptionEngines().then(() => {
       const sel = $("#set-capengine");
@@ -1419,6 +1421,152 @@ $("#btn-pick-model-dir")?.addEventListener("click", async () => {
       settingsStatus("dialog unavailable — type or paste the folder path instead");
     }
   }, 800);
+});
+
+// ---------- settings: Discover models (Hugging Face search & download) ----------
+
+function hfStatus(msg) {
+  const el = $("#hf-status");
+  if (!el) return;
+  el.textContent = msg;
+}
+
+let hfDownloading = null; // { job_id, model_id }
+
+async function hfSearch() {
+  const q = ($("#hf-search-q").value || "").trim();
+  hfStatus("searching Hugging Face…");
+  const table = $("#hf-results");
+  const body = $("#hf-results-body");
+  try {
+    const d = await (await fetch("/api/hf/search?q=" + encodeURIComponent(q) + "&limit=20")).json();
+    body.innerHTML = "";
+    const models = d.models || [];
+    if (!models.length) {
+      hfStatus("no text-to-audio models matched " + (q ? `“${q}”` : "the default list"));
+      table.hidden = true;
+      return;
+    }
+    for (const m of models) {
+      const tr = document.createElement("tr");
+      const tdName = document.createElement("td");
+      const nameDiv = document.createElement("div");
+      nameDiv.textContent = m.id;
+      tdName.appendChild(nameDiv);
+      if (m.gated) {
+        const g = document.createElement("span");
+        g.className = "badge";
+        g.textContent = "gated";
+        g.style.marginLeft = "6px";
+        tdName.appendChild(g);
+      }
+      const tdSize = document.createElement("td");
+      tdSize.textContent = m.installed ? fmtBytes(m.size_bytes) : fmtBytes(m.remote_size_bytes || m.size_bytes);
+      const tdStats = document.createElement("td");
+      tdStats.innerHTML = `<span class="muted small">⬇ ${m.downloads.toLocaleString()} · ♥ ${m.likes}</span>`;
+      const tdAct = document.createElement("td");
+      tdAct.style.textAlign = "right";
+      const btn = document.createElement("button");
+      if (m.installed) {
+        btn.className = "model-del";
+        btn.textContent = "installed";
+        btn.disabled = true;
+      } else if (hfDownloading && hfDownloading.model_id === m.id) {
+        btn.className = "settings-btn";
+        btn.textContent = "Cancel";
+        btn.addEventListener("click", () => {
+          btn.disabled = true;
+          hfStatus(`stopping ${m.id}…`);
+          fetch(`/api/jobs/${hfDownloading.job_id}/cancel`, { method: "POST" }).catch(() => {});
+        });
+      } else {
+        btn.className = "settings-btn primary";
+        btn.textContent = "Download";
+        btn.addEventListener("click", () => hfDownload(m, btn));
+      }
+      tdAct.appendChild(btn);
+      tr.append(tdName, tdSize, tdStats, tdAct);
+      body.appendChild(tr);
+    }
+    table.hidden = false;
+    hfStatus(`${models.length} models found${q ? ` for “${q}”` : ""}.`);
+    if (hfDownloading) pollHfJob();
+  } catch (e) {
+    hfStatus(`search failed: ${e.message}`);
+  }
+}
+
+async function hfDownload(m, btn) {
+  let jobId;
+  try {
+    const res = await fetch("/api/hf/download", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model_id: m.id })
+    });
+    if (!res.ok) {
+      const e = await res.json().catch(() => ({}));
+      hfStatus(`download failed: ${e.detail || res.statusText}`);
+      return;
+    }
+    jobId = (await res.json()).job_id;
+  } catch (e) { hfStatus(`download failed: ${e.message}`); return; }
+  hfDownloading = { job_id: jobId, model_id: m.id };
+  const nb = btn.cloneNode(false); // fresh node — drop the Download handler
+  nb.textContent = "Cancel";
+  nb.className = "settings-btn";
+  nb.addEventListener("click", () => {
+    nb.disabled = true;
+    hfStatus(`stopping ${m.id}…`);
+    fetch(`/api/jobs/${jobId}/cancel`, { method: "POST" }).catch(() => {});
+  });
+  btn.replaceWith(nb);
+  hfStatus(`downloading ${m.id}…`);
+  pollHfJob();
+}
+
+function pollHfJob() {
+  if (!hfDownloading) return;
+  const { job_id } = hfDownloading;
+  const timer = setInterval(async () => {
+    let j;
+    try { j = await (await fetch(`/api/jobs/${job_id}`)).json(); }
+    catch { return; }
+    const first = (j.log || [])[0] || "";
+    if (j.status === "downloading") {
+      hfStatus(first || "downloading…");
+    } else if (j.status === "done") {
+      clearInterval(timer);
+      const meta = j.metadata || {};
+      hfDownloading = null;
+      await Promise.all([loadModels(), hfSearch()]);
+      hfStatus(meta.cancelled
+        ? `${meta.model_id} — ${meta.note || "download again to resume"}`
+        : `${meta.model_id}: downloaded ✓`);
+    } else if (j.status === "error") {
+      clearInterval(timer);
+      hfDownloading = null;
+      await hfSearch();
+      hfStatus(`download failed: ${first || "see log"}`);
+    }
+  }, 1000);
+}
+
+$("#btn-hf-search")?.addEventListener("click", hfSearch);
+$("#hf-search-q")?.addEventListener("keydown", (e) => { if (e.key === "Enter") hfSearch(); });
+
+$("#btn-save-token")?.addEventListener("click", async () => {
+  const tok = $("#hf-token").value.trim();
+  try {
+    const s = await (await fetch("/api/settings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ hf_token: tok }) })).json();
+    appSettings = { ...appSettings, ...s };
+    $("#hf-token").value = "";
+    if (tok) $("#hf-token").placeholder = "•••• stored — enter to replace";
+    hfStatus(tok ? "HF token saved on this machine ✓" : "HF token cleared ✓");
+    clearTimeout($("#hf-status")._t);
+    $("#hf-status")._t = setTimeout(() => ($("#hf-status").textContent = ""), 4000);
+  } catch { hfStatus("token save failed ✗"); }
 });
 
 function updateCapEngineHelp() {
