@@ -132,6 +132,7 @@ tr.excluded td { opacity: .45; }
   padding: 10px; border-radius: 6px; font-size: 14px; resize: vertical;
 }
 .gen-controls { display: flex; gap: 16px; align-items: center; margin-top: 12px; }
+.gen-controls[hidden] { display: none; } /* author display:flex would otherwise beat the hidden attribute */
 #duration { flex: 1; max-width: 300px; accent-color: var(--accent); }
 #btn-generate {
   background: var(--accent); border: none; color: #10131a; font-weight: 600;
