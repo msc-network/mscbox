@@ -105,12 +105,6 @@ def acestep_adapters_dir() -> Path:
     return home(create=False) / "acestep_adapters"
 
 
-def acestep_work_dir() -> Path:
-    """Staging area for ACE-Step training: staged datasets (audio + captions),
-    preprocessed tensors and raw training checkpoints."""
-    return data_dir() / "acestep"
-
-
 def generated_dir() -> Path:
     """Finished generations (.wav + sidecar .json metadata)."""
     return data_dir() / "generated"

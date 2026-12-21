@@ -741,10 +741,10 @@ def create_app(manifest_path: str | Path | None = None,
                 raise acestep.AceStepError(
                     "ACE-Step engine is not installed — open Settings → Engines "
                     "and install it first")
+            root = acestep.engine_dir(state["settings"])
             if not st["server_running"]:
                 job_log("starting ACE-Step server (first model load can take a minute)…")
-                proc, port = acestep.start_server(
-                    acestep.engine_dir(state["settings"]), log=job_log)
+                proc, port = acestep.start_server(root, log=job_log)
                 state["acestep_proc"], state["acestep_port"] = proc, port
             else:
                 port = st.get("port") or acestep.API_PORT
@@ -753,7 +753,7 @@ def create_app(manifest_path: str | Path | None = None,
             meta = acestep_train.run_acestep_training(
                 name=req.name, method=req.method, port=port, tracks=tracks,
                 epochs=req.epochs, lr=req.lr, batch_size=req.batch_size,
-                rank=req.rank, alpha=req.alpha,
+                rank=req.rank, alpha=req.alpha, engine_root=root,
                 progress=job_log,
                 should_stop=lambda: cancel_ev.is_set())
             with jobs_lock:

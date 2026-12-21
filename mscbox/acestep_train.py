@@ -64,17 +64,21 @@ def mine_bpm_key(texts: list[str]) -> tuple[int | None, str | None]:
 # dataset staging
 # --------------------------------------------------------------------------
 
-def stage_dataset(tracks: list[dict], name: str, log: ProgressFn) -> dict:
+def stage_dataset(tracks: list[dict], dest_root: Path, log: ProgressFn) -> dict:
     """Materialise an ACE-Step dataset directory for the given manifest tracks.
+
+    ``dest_root`` must live inside the ACE-Step engine folder: the engine
+    server validates all training paths against its own working directory
+    (its "safe root") and rejects anything outside it.
 
     Returns ``{"audio_dir": str, "n_tracks": int}``. Audio files are
     hard-linked when possible (same volume — free and instant) and copied
-    otherwise. Existing staging for ``name`` is replaced.
+    otherwise. Existing staging at ``dest_root`` is replaced.
     """
     included = [t for t in tracks if t.get("included", True) and t.get("path")]
     if not included:
         raise AceStepError("No included tracks in the library — add some first")
-    root = paths.acestep_work_dir() / name
+    root = Path(dest_root)
     if root.exists():
         shutil.rmtree(root)
     root.mkdir(parents=True)
@@ -130,18 +134,23 @@ def run_acestep_training(
     batch_size: int = 1,
     rank: int = 64,
     alpha: int = 128,
+    engine_root: str | Path = "",
     progress: ProgressFn = lambda _: None,
     should_stop: Callable[[], bool] = lambda: False,
 ) -> dict:
     """Full ACE-Step training run against a live API server. Returns metadata."""
     method = "lokr" if method == "lokr" else "lora"
-    work = paths.acestep_work_dir() / name
+    # The engine server only accepts paths under its own folder (its cwd),
+    # so all training work happens there; only the finished adapter is copied
+    # back into the mscbox adapter library.
+    work = Path(engine_root) / "mscbox" / name
+    audio_dir = work / "audio"
     tensor_dir = work / "tensors"
     train_out = work / "train_out"
 
     # 1. stage the dataset from the library manifest
     progress(f"staging dataset from {len(tracks)} library tracks…")
-    staged = stage_dataset(tracks, name, progress)
+    staged = stage_dataset(tracks, audio_dir, progress)
     n_tracks = staged["n_tracks"]
 
     # 2. scan it into the server's dataset builder
@@ -154,9 +163,7 @@ def run_acestep_training(
 
     # 3. preprocess to tensors (async, poll for progress)
     progress("preprocessing audio to tensors (this can take a while)…")
-    if tensor_dir.exists():
-        shutil.rmtree(tensor_dir)
-    tensor_dir.mkdir(parents=True)
+    tensor_dir.mkdir(parents=True, exist_ok=True)
     task_id = acestep.preprocess_start(port, str(tensor_dir))
     last = ""
     while True:
