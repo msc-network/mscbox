@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+- **ACE-Step server start no longer dies on a busy port** — port 8001 is a popular development port (uvicorn's default, Docker containers, …); when something else holds it, the server now steps forward to the next free port and reports it, instead of exiting with "address already in use" and a generic error
+
 ### Added
 - **musicgen-large & musicgen-stereo-large base models** — both are now selectable on the Train page and as the default in Settings, and appear in the model manager with size/installed status. Stereo-large generates true two-channel audio; training on it re-encodes clips once with 8-codebook stereo tokens (cached separately from the mono token cache, mono clips duplicated to both channels, encoded on demand during training). Download progress for the new multi-GB models streams into the job log like the others
 - **All audiocraft/HF downloads stay in the mscbox models folder** — EnCodec (loaded via transformers since audiocraft 1.2) previously ignored the configured models folder and re-downloaded into `~/.cache/huggingface`; both `AUDIOCRAFT_CACHE_DIR` and `HF_HUB_CACHE` now point at the Settings model folder

@@ -110,7 +110,7 @@ def create_app(manifest_path: str | Path | None = None,
              "settings": {"base_model": "small", "caption_engine": "clap",
                           "model_dir": "", "hf_token": "",
                           "hf_downloads": [], "acestep_dir": ""},
-             "acestep_proc": None}
+             "acestep_proc": None, "acestep_port": None}
     try:
         if settings_path.exists():
             loaded = json.loads(settings_path.read_text(encoding="utf-8"))
@@ -737,7 +737,8 @@ def create_app(manifest_path: str | Path | None = None,
             with jobs_lock:
                 state["jobs"][job_id].update(status="generating", log=[],
                                              engine="acestep", adapter=None)
-            st = acestep.status(state["settings"], state.get("acestep_proc"))
+            st = acestep.status(state["settings"], state.get("acestep_proc"),
+                                state.get("acestep_port"))
             if not st["installed"]:
                 raise acestep.AceStepError(
                     "ACE-Step engine is not installed — open Settings → Engines "
@@ -752,8 +753,10 @@ def create_app(manifest_path: str | Path | None = None,
 
             if not st["server_running"]:
                 job_log("starting ACE-Step server (first model load can take a minute)…")
-                state["acestep_proc"] = acestep.start_server(root, log=job_log)
-            port = acestep.API_PORT
+                proc, port = acestep.start_server(root, log=job_log)
+                state["acestep_proc"], state["acestep_port"] = proc, port
+            else:
+                port = st.get("port") or acestep.API_PORT
 
             used_seed = (req.seed if req.seed is not None
                          else int.from_bytes(uuid.uuid4().bytes[:4], "big"))
@@ -1217,7 +1220,8 @@ def create_app(manifest_path: str | Path | None = None,
     # ---- API: ACE-Step engine (alternative generation engine) -----------------
     @app.get("/api/engines/acestep/status")
     def acestep_status():
-        return acestep.status(state["settings"], state.get("acestep_proc"))
+        return acestep.status(state["settings"], state.get("acestep_proc"),
+                              state.get("acestep_port"))
 
     def _run_acestep_install(job_id: str):
         def log(msg: str):
@@ -1261,20 +1265,22 @@ def create_app(manifest_path: str | Path | None = None,
 
     @app.post("/api/engines/acestep/server")
     def acestep_server(req: AceStepServerRequest):
-        st = acestep.status(state["settings"], state.get("acestep_proc"))
+        st = acestep.status(state["settings"], state.get("acestep_proc"),
+                            state.get("acestep_port"))
         if req.action == "start":
             if not st["installed"]:
                 raise HTTPException(409, "ACE-Step engine is not installed yet")
             if st["server_running"]:
                 return st
             try:
-                state["acestep_proc"] = acestep.start_server(
-                    acestep.engine_dir(state["settings"]))
+                proc, port = acestep.start_server(acestep.engine_dir(state["settings"]))
+                state["acestep_proc"], state["acestep_port"] = proc, port
             except acestep.AceStepError as e:
                 raise HTTPException(500, str(e))
-            return acestep.status(state["settings"], state.get("acestep_proc"))
+            return acestep.status(state["settings"], state.get("acestep_proc"),
+                                  state.get("acestep_port"))
         acestep.stop_server(state.get("acestep_proc"))
-        state["acestep_proc"] = None
+        state["acestep_proc"], state["acestep_port"] = None, None
         return acestep.status(state["settings"], None)
 
     @app.on_event("shutdown")

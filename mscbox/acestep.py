@@ -80,21 +80,43 @@ def _has_model(root: Path, name: str) -> bool:
 
 # ---- status ------------------------------------------------------------------
 
-def status(settings: dict | None = None, proc: subprocess.Popen | None = None) -> dict:
+def status(settings: dict | None = None, proc: subprocess.Popen | None = None,
+           port: int | None = None) -> dict:
+    port = port or API_PORT
     root = engine_dir(settings)
     installed = venv_exe(root, "acestep-api").exists() and (root / "acestep").is_dir()
     models = (_has_model(root, "acestep-v15-turbo")
               and _has_model(root, "acestep-5Hz-lm-*"))
     running = proc is not None and proc.poll() is None
     if not running and installed:
-        running = health(API_PORT) is not None  # server may outlive this process
+        running = health(port) is not None  # server may outlive this process
     return {
         "dir": str(root),
         "installed": installed,
         "models_downloaded": models,
         "server_running": bool(running),
-        "port": API_PORT,
+        "port": port,
     }
+
+
+def _free_port(preferred: int, tries: int = 50) -> int:
+    """First bindable localhost port at/after ``preferred``.
+
+    8001 is a crowded development port (uvicorn's own default, Docker
+    containers, …); when something else holds it, step forward until a port
+    actually binds instead of dying with 'address already in use'.
+    """
+    import socket
+    for p in range(preferred, preferred + tries):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            try:
+                s.bind(("127.0.0.1", p))
+                return p
+            except OSError:
+                continue
+    raise AceStepError(
+        f"no free port found in {preferred}–{preferred + tries - 1} "
+        "for the ACE-Step server")
 
 
 # ---- install -------------------------------------------------------------------
@@ -167,10 +189,17 @@ def health(port: int = API_PORT, timeout: float = 2.0) -> dict | None:
 
 
 def start_server(root: Path, port: int = API_PORT,
-                 log: Callable[[str], None] = lambda _: None) -> subprocess.Popen:
-    """Launch the ACE-Step API server hidden; wait until /health answers."""
+                 log: Callable[[str], None] = lambda _: None
+                 ) -> tuple[subprocess.Popen | None, int]:
+    """Launch the ACE-Step API server hidden; wait until /health answers.
+
+    Returns ``(proc, port)`` — ``proc`` is None when a healthy server was
+    already running. If the preferred port is taken by something else (a very
+    common story on 8001), the next free port is used and reported back.
+    """
     if health(port) is not None:
-        return None  # already running (e.g. an earlier install or manual start)
+        return None, port  # already running (e.g. an earlier install or manual start)
+    port = _free_port(port)
     exe = venv_exe(root, "acestep-api")
     if not exe.exists():
         raise AceStepError("ACE-Step engine is not installed — see Settings → Engines")
@@ -181,7 +210,7 @@ def start_server(root: Path, port: int = API_PORT,
     proc = subprocess.Popen(
         [str(exe)], cwd=str(root), env=env, creationflags=creationflags,
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    log("starting ACE-Step server (first load can take a minute)…")
+    log(f"starting ACE-Step server on port {port} (first load can take a minute)…")
     deadline = time.time() + 300
     while time.time() < deadline:
         if proc.poll() is not None:
@@ -189,7 +218,7 @@ def start_server(root: Path, port: int = API_PORT,
                 f"ACE-Step server exited early (code {proc.returncode}) — "
                 "check that a GPU is free, then try again")
         if health(port) is not None:
-            return proc
+            return proc, port
         time.sleep(2.0)
     proc.terminate()
     raise AceStepError("ACE-Step server did not become healthy within 5 minutes")
