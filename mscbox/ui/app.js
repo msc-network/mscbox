@@ -386,24 +386,44 @@ $("#btn-scan").addEventListener("click", startScan);
 // ---------- auto-captioning -----------------------------------------------------
 
 async function autoCaptionTrack(t, rowEl) {
-  jobStatus(`✨ captioning “${t.title || t.relpath}”… (can take ~a minute on MOSS)`);
+  jobStatus(`✨ captioning “${t.title || t.relpath}”…`);
   try {
     const res = await fetch(`/api/tracks/${t.index}/auto-caption`, { method: "POST" });
     if (!res.ok) {
       const d = await res.json().catch(() => ({}));
       throw new Error(d.detail || res.statusText);
     }
-    const r = await res.json();
-    t.caption = r.caption || null;
-    if (r.tags && r.tags.length)
-      t.tags = r.tags.map((x) => (Array.isArray(x) ? x[0] : x));
-    // refresh just this row's caption input + mined tags
-    const inp = rowEl?.querySelector(".caption-cell input");
-    if (inp) { inp.value = t.caption ?? ""; inp.classList.add("saved"); setTimeout(() => inp.classList.remove("saved"), 900); }
-    const tagRow = rowEl?.querySelector(".track-tags");
-    if (tagRow) fillTagRow(tagRow, t);
-    jobStatus("");
-    flashSaveStatus(r.caption ? "caption suggested ✓ (edit as you like)" : "no confident suggestion — try tagging manually");
+    const { job_id } = await res.json();
+    // poll the job so one-time model downloads and slow MOSS loads show
+    // live progress instead of a silent stall
+    clearInterval(capTimer);
+    capTimer = setInterval(async () => {
+      let j;
+      try { j = await (await fetch(`/api/jobs/${job_id}`)).json(); }
+      catch { return; }
+      if (j.status === "done") {
+        clearInterval(capTimer);
+        const m = j.metadata || {};
+        t.caption = m.caption || null;
+        if (m.tags && m.tags.length) t.tags = m.tags;
+        // refresh just this row's caption input + mined tags
+        const inp = rowEl?.querySelector(".caption-cell input");
+        if (inp) { inp.value = t.caption ?? ""; inp.classList.add("saved"); setTimeout(() => inp.classList.remove("saved"), 900); }
+        const tagRow = rowEl?.querySelector(".track-tags");
+        if (tagRow) fillTagRow(tagRow, t);
+        jobStatus("");
+        flashSaveStatus(m.caption ? "caption suggested ✓ (edit as you like)" : "no confident suggestion — try tagging manually");
+        // keep Settings' model sizes/install badges in sync without a refresh
+        await Promise.all([loadModels(), loadCaptionEngines()]);
+      } else if (j.status === "error") {
+        clearInterval(capTimer);
+        jobStatus("");
+        flashSaveStatus(`auto-caption: ${j.error}`);
+      } else {
+        const last = (j.log || []).pop();
+        jobStatus(last ? `✨ ${last}` : "✨ captioning — warming up…");
+      }
+    }, 1200);
   } catch (e) {
     jobStatus("");
     flashSaveStatus(`auto-caption: ${e.message}`);
@@ -446,7 +466,7 @@ function watchCaptionJob(jobId) {
       jobStatus("");
       flashSaveStatus(`✨ captioned ${m.captioned}/${m.total} track(s)`);
       btn.disabled = false;
-      await loadLibrary();
+      await Promise.all([loadLibrary(), loadModels(), loadCaptionEngines()]);
     } else if (j.status === "error") {
       clearInterval(capTimer);
       jobStatus("");

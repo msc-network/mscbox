@@ -24,3 +24,4 @@ logs/
 desktop/node_modules/
 desktop/src-tauri/target/
 rustup-init.exe
+acestep-spike/

@@ -269,43 +269,103 @@ def create_app(manifest_path: str | Path | None = None,
         return {"job_id": job_id}
 
     # ---- API: auto-captioning ---------------------------------------------------
+    def _ensure_model_files(model_id: str, log_fn) -> int:
+        """Download a model's files with per-file progress (resumable).
+
+        Returns the total size on disk afterwards. Used before captioning so
+        the UI shows real progress instead of a silent multi-minute stall
+        (previously from_pretrained downloaded with no feedback at all).
+        """
+        from huggingface_hub import hf_hub_download
+        root = _model_repo_dir(model_id)
+        token = (state["settings"].get("hf_token") or "").strip() or None
+        info = _hf_api(f"models/{model_id}", {})
+        files = [s["rfilename"] for s in info.get("siblings", [])
+                 if s.get("rfilename")
+                 and not s["rfilename"].endswith((".gitattributes", "README.md"))]
+        for i, fn in enumerate(files, 1):
+            log_fn(f"downloading {model_id} — file {i}/{len(files)} ({fn})\u2026")
+            hf_hub_download(model_id, fn, cache_dir=str(paths.hub_cache_dir()),
+                            token=token)
+        size = _dir_size(root) if root.is_dir() else 0
+        log_fn(f"{model_id} ready on disk ({_human(size)})")
+        return size
+
+    def _prepare_caption_engine(engine: str, log_fn) -> str:
+        """Make sure the caption engine's weights are on disk, logging progress."""
+        if engine == "clap":
+            mid = "laion/clap-htsat-fused"
+            if _dir_size(_model_repo_dir(mid)) <= 0:
+                log_fn("CLAP is not downloaded yet — downloading it now "
+                       "(~620 MB, one-time)\u2026")
+                _ensure_model_files(mid, log_fn)
+            log_fn("engine: CLAP (laion/clap-htsat-fused) — fast phrase suggestions")
+            return mid
+        from .captioning import moss_engine_info
+        info = moss_engine_info(engine)
+        log_fn(f"engine: {info['model_id']} — free-form descriptive captions")
+        if not info["installed"]:
+            log_fn(f"downloading model weights ({info['size']}) — one-time\u2026")
+            _ensure_model_files(info["model_id"], log_fn)
+        return info["model_id"]
+
+    def _run_auto_caption_one(job_id: str, index: int):
+        from .captioning import suggest_caption
+        log: list[str] = []
+
+        def _lg(msg: str):
+            log.append(msg)
+            with jobs_lock:
+                state["jobs"][job_id]["log"] = list(log[-15:])
+
+        try:
+            with jobs_lock:
+                state["jobs"][job_id]["status"] = "captioning"
+                state["cap_busy"] = True
+            manifest = _load_manifest()
+            if index < 0 or index >= len(manifest["tracks"]):
+                raise ValueError("Track not found")
+            track = manifest["tracks"][index]
+            engine = state["settings"].get("caption_engine", "clap")
+            _prepare_caption_engine(engine, _lg)
+            _lg(f"captioning {track['relpath']}\u2026")
+            result = suggest_caption(track["path"], engine=engine)
+            if result["caption"]:
+                track["caption"] = result["caption"]
+            # persist suggested phrases as keyword tags (strings only)
+            if result["tags"]:
+                track["tags"] = [p for p, _ in result["tags"]]
+            _save_manifest(manifest)
+            with jobs_lock:
+                state["jobs"][job_id].update(
+                    status="done",
+                    metadata={"caption": result["caption"],
+                              "tags": [p for p, _ in result["tags"]],
+                              "relpath": track["relpath"]})
+        except Exception as e:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+        finally:
+            with jobs_lock:
+                state["cap_busy"] = False
+
     @app.post("/api/tracks/{index}/auto-caption")
     def auto_caption_track(index: int):
-        from .captioning import suggest_caption
+        # job-based so the UI can show live progress — including the one-time
+        # model download, which previously happened silently inside the request
         manifest = _load_manifest()
         if index < 0 or index >= len(manifest["tracks"]):
             raise HTTPException(404, "Track not found")
-        track = manifest["tracks"][index]
-        engine = state["settings"].get("caption_engine", "clap")
-        if engine != "clap":
-            from .captioning import moss_engine_info
-            info = moss_engine_info(engine)
-            if not info["installed"]:
-                raise HTTPException(
-                    409, f"{info['model_id'].split('/')[-1]} ({info['size']}) is not "
-                         "downloaded yet \u2014 run \u2728 Auto-caption (it downloads the "
-                         "model on first use), then retry")
-        # one caption at a time — the GPU (and the UI progress) can only
-        # follow a single captioner; queueing silently confused users
         with jobs_lock:
             if state.get("cap_busy"):
                 raise HTTPException(409, "Another caption is already running — "
                                         "wait for it to finish")
-            state["cap_busy"] = True
-        try:
-            result = suggest_caption(track["path"], engine=engine)
-        except Exception as e:
-            raise HTTPException(500, f"Auto-caption failed: {e}")
-        finally:
-            with jobs_lock:
-                state["cap_busy"] = False
-        if result["caption"]:
-            track["caption"] = result["caption"]
-        # persist suggested phrases as keyword tags (strings only)
-        if result["tags"]:
-            track["tags"] = [p for p, _ in result["tags"]]
-        _save_manifest(manifest)
-        return {"ok": True, "caption": result["caption"], "tags": result["tags"]}
+            job_id = uuid.uuid4().hex[:8]
+            state["jobs"][job_id] = {"status": "queued", "kind": "caption",
+                                     "log": []}
+        threading.Thread(target=_run_auto_caption_one, args=(job_id, index),
+                         daemon=True).start()
+        return {"job_id": job_id}
 
     def _run_auto_caption_all(job_id: str):
         from .captioning import suggest_caption
@@ -328,14 +388,7 @@ def create_app(manifest_path: str | Path | None = None,
                        and (not t.get("caption") or not t.get("tags"))]
             _lg(f"{len(targets)} track(s) missing captions/tags")
             engine = state["settings"].get("caption_engine", "clap")
-            if engine != "clap":
-                from .captioning import moss_engine_info
-                info = moss_engine_info(engine)
-                _lg(f"engine: {info['model_id']} \u2014 free-form descriptive captions")
-                if not info["installed"]:
-                    _lg(f"downloading model weights ({info['size']}) on first use \u2014 this only happens once\u2026")
-            else:
-                _lg("engine: CLAP (laion/clap-htsat-fused) — fast phrase suggestions")
+            _prepare_caption_engine(engine, _lg)
             done = failed = 0
             for n, track in enumerate(targets, 1):
                 try:
