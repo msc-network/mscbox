@@ -1369,6 +1369,16 @@ async function startTrain() {
 
 $("#btn-train").addEventListener("click", startTrain);
 
+// LR field carries the method default; swap it when the method changes,
+// but keep a custom value the user typed (anything that isn't a known default)
+const ACE_LR_DEFAULTS = { lokr: "0.03", lora: "0.0001" };
+$("#train-ace-method").addEventListener("change", () => {
+  const lrEl = $("#train-ace-lr");
+  const cur = lrEl.value.trim();
+  const isDefault = !cur || Object.values(ACE_LR_DEFAULTS).includes(cur);
+  if (isDefault) lrEl.value = ACE_LR_DEFAULTS[$("#train-ace-method").value];
+});
+
 // train engine toggle: MusicGen (clip LoRA) vs ACE-Step (full-track LoRA/LoKr)
 const TRAIN_ENGINE_KEY = "mscbox.trainEngine";
 function applyTrainEngineUI() {
