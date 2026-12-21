@@ -427,12 +427,19 @@ def create_app(manifest_path: str | Path | None = None,
         track = manifest["tracks"][index]
         if update.caption is not None:
             track["caption"] = update.caption.strip() or None
+            # keep tags in sync with the caption: a saved caption is re-mined
+            # with the same NLP used for MOSS auto-captions, so hand-written
+            # MOSS-style prose also yields structured hints (BPM, key, …).
+            # an emptied caption leaves tags alone (documented behaviour).
+            if track["caption"]:
+                from .captioning import extract_tags_from_caption
+                track["tags"] = extract_tags_from_caption(track["caption"])
         if update.tags is not None:
             track["tags"] = [t.strip() for t in update.tags if t.strip()]
         if update.included is not None:
             track["included"] = update.included
         _save_manifest(manifest)
-        return {"ok": True}
+        return {"ok": True, "tags": track.get("tags", [])}
 
     @app.post("/api/clear-library")
     def clear_library():

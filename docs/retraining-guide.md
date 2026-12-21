@@ -34,6 +34,12 @@ intentional: captions and tags have different jobs.
   re-running auto-caption, and expensive to recreate by hand, so a caption clear doesn't
   throw them away.
 
+Tags also **stay in sync with manual edits**: whenever you save a caption (by hand or via
+auto-caption), its tags are automatically re-mined from the text using the same extraction
+that powers MOSS captioning — tempo, key, vocal status, and genre/mood/instrument/
+production keywords. So you can write a MOSS-style description by hand and still get the
+structured hints out of it. Emptying a caption leaves the existing tags alone (see above).
+
 If you want a true reset, use **Clear library** (wipes the manifest, captions and tags
 alike) — or re-caption after clearing, which overwrites tags with freshly mined ones.
 Remember the rule above: after any caption change, run **Prepare & tokenize** again

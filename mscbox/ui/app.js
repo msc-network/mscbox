@@ -230,11 +230,16 @@ async function patchTrack(index, update, rowEl) {
     body: JSON.stringify(update),
   });
   if (!res.ok) { flashSaveStatus("save failed ✗"); return; }
+  const r = await res.json().catch(() => ({}));
   const t = tracks.find((x) => x.index === index);
   Object.assign(t, update);
+  // the server re-mines tags from any saved caption — mirror them into the row
+  if (Array.isArray(r.tags)) t.tags = r.tags;
   if ("caption" in update && rowEl) {
     const inp = rowEl.querySelector("input");
     if (inp) { inp.classList.add("saved"); setTimeout(() => inp.classList.remove("saved"), 900); }
+    const tagRow = rowEl.querySelector(".track-tags");
+    if (tagRow) fillTagRow(tagRow, t);
   }
   flashSaveStatus("saved ✓");
   // Only rebuild the table when include/exclude changes visibility — caption
