@@ -40,10 +40,22 @@ DEFAULT_BASE_MODEL = "facebook/musicgen-small"
 
 
 def _hub_repo_dir(model_id: str) -> Path:
-    """Local Hugging Face cache directory for a repo id."""
-    from huggingface_hub import constants
-    hub = Path(constants.HF_HUB_CACHE or (Path.home() / ".cache" / "huggingface" / "hub"))
-    return hub / ("models--" + model_id.replace("/", "--"))
+    """Local cache directory for a repo id (honours the Settings model folder)."""
+    return paths.hub_cache_dir() / ("models--" + model_id.replace("/", "--"))
+
+
+def _apply_audioocraft_cache():
+    """Point audiocraft's checkpoint downloads at the configured models folder.
+
+    audiocraft reads ``AUDIOCRAFT_CACHE_DIR`` on every load, so setting it here
+    keeps downloads and probes consistent with :func:`_hub_repo_dir`.
+    """
+    import os
+    override = paths.model_dir_override()
+    if override is not None:
+        os.environ["AUDIOCRAFT_CACHE_DIR"] = str(override)
+    else:
+        os.environ.pop("AUDIOCRAFT_CACHE_DIR", None)
 
 
 def model_is_cached(model_id: str) -> bool:
@@ -83,7 +95,7 @@ def ensure_base_model(model_id: str, progress=None):
     threading.Thread(target=poll, daemon=True).start()
     try:
         from huggingface_hub import snapshot_download
-        snapshot_download(model_id)
+        snapshot_download(model_id, cache_dir=str(paths.hub_cache_dir()))
     finally:
         stop.set()
     progress("download complete — continuing…")
@@ -226,6 +238,7 @@ def tokenize_clips(clips_index_path: str | Path | None = None,
     paths.tokens_dir().mkdir(parents=True, exist_ok=True)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    _apply_audioocraft_cache()
     model = MusicGen.get_pretrained("facebook/musicgen-small", device=device)
     import soundfile as sf
 
@@ -307,6 +320,7 @@ def train_lora(
     progress(f"base model: {base_model}")
     ensure_base_model(base_model, progress)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    _apply_audioocraft_cache()
     model = MusicGen.get_pretrained(base_model, device=device)
     injected = inject_lora(model, rank=rank, alpha=alpha)
     lm = model.lm
@@ -401,6 +415,7 @@ def get_model_with_adapter(adapter_name: str | None, base_model: str | None = No
     # an adapter always loads on the base it was trained on
     base_model = resolve_base_model(meta.get("base_model") or base_model)
     ensure_base_model(base_model, progress)
+    _apply_audioocraft_cache()
     model = MusicGen.get_pretrained(base_model, device=device)
     if adapter_name:
         state_path = paths.adapters_dir() / adapter_name / "lora.pt"

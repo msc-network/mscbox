@@ -1237,7 +1237,13 @@ function tabFromHash() {
   const m = /^#\/(library|train|generate|settings)$/.exec(location.hash);
   return m ? m[1] : null;
 }
-window.addEventListener("hashchange", () => showTab(tabFromHash(), false));
+window.addEventListener("hashchange", () => {
+  const t = tabFromHash();
+  // in-page anchors inside the settings page (#settings-models etc.) must not
+  // bounce back to the library tab
+  if (!t && /^#settings-/.test(location.hash) && currentTab === "settings") return;
+  showTab(t, false);
+});
 for (const t of TABS) {
   $(`#tab-${t}`).addEventListener("click", () => showTab(t));
 }
@@ -1275,6 +1281,9 @@ async function loadSettings() {
     $("#set-base").value = appSettings.base_model || "small";
     updateBaseHelp();
     initTrainBase();
+    const md = $("#set-model-dir");
+    if (md) md.value = appSettings.model_dir || "";
+    loadModels();
     loadCaptionEngines().then(() => {
       const sel = $("#set-capengine");
       if (sel) {
@@ -1285,6 +1294,132 @@ async function loadSettings() {
     });
   } catch { /* offline */ }
 }
+
+// ---------- settings: downloaded models & model folder -------------------------
+
+let modelsCache = [];
+
+function settingsStatus(msg) {
+  const el = $("#settings-status");
+  if (!el) return;
+  el.textContent = msg;
+  clearTimeout(el._t);
+  el._t = setTimeout(() => (el.textContent = ""), 4000);
+}
+
+function fmtBytes(n) {
+  if (!n) return "–";
+  const gb = n / 1e9;
+  return gb >= 1 ? `${gb.toFixed(1)} GB` : `${Math.round(n / 1e6)} MB`;
+}
+
+async function loadModels() {
+  try {
+    const d = await (await fetch("/api/models")).json();
+    modelsCache = d.models || [];
+    const help = $("#set-model-dir-help");
+    if (help) help.textContent = `Models are read from and downloaded to: ${d.cache_dir}`;
+    renderModels();
+  } catch { /* offline */ }
+}
+
+function renderModels() {
+  const body = $("#models-body");
+  if (!body) return;
+  body.innerHTML = "";
+  for (const m of modelsCache) {
+    const tr = document.createElement("tr");
+    const tdName = document.createElement("td");
+    const nameDiv = document.createElement("div");
+    nameDiv.textContent = m.label;
+    const descDiv = document.createElement("div");
+    descDiv.className = "model-desc";
+    descDiv.textContent = m.desc;
+    tdName.append(nameDiv, descDiv);
+    const tdSize = document.createElement("td");
+    tdSize.textContent = m.installed ? fmtBytes(m.size_bytes) : "–";
+    const tdStatus = document.createElement("td");
+    const badge = document.createElement("span");
+    badge.className = m.installed ? "badge badge-ok" : "badge";
+    badge.textContent = m.installed ? "installed" : "not downloaded";
+    tdStatus.appendChild(badge);
+    const tdAct = document.createElement("td");
+    tdAct.style.textAlign = "right";
+    const btn = document.createElement("button");
+    btn.className = "model-del";
+    btn.textContent = "Delete";
+    btn.disabled = !m.installed;
+    btn.addEventListener("click", async () => {
+      if (!confirm(`Delete ${m.label} from disk (${fmtBytes(m.size_bytes)})?\nIt downloads again the next time it is used.`)) return;
+      btn.disabled = true;
+      try {
+        const res = await fetch(`/api/models/${m.key}`, { method: "DELETE" });
+        if (!res.ok) {
+          const e = await res.json().catch(() => ({}));
+          settingsStatus(`delete failed: ${e.detail || res.statusText}`);
+          return;
+        }
+        settingsStatus(`${m.label} deleted — ${fmtBytes((await res.json()).freed_bytes || 0)} reclaimed`);
+        await Promise.all([loadModels(), loadCaptionEngines()]);
+      } catch (e) {
+        settingsStatus(`delete failed: ${e.message}`);
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    tdAct.appendChild(btn);
+    tr.append(tdName, tdSize, tdStatus, tdAct);
+    body.appendChild(tr);
+  }
+}
+
+async function saveModelDir(dir) {
+  try {
+    const s = await (await fetch("/api/settings", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ model_dir: dir }) })).json();
+    appSettings = { ...appSettings, ...s };
+    settingsStatus(dir ? "model folder saved ✓" : "using the default model folder ✓");
+    await loadModels();
+  } catch { settingsStatus("save failed ✗"); }
+}
+
+$("#btn-save-model-dir")?.addEventListener("click", () => {
+  saveModelDir($("#set-model-dir").value.trim());
+});
+$("#set-model-dir")?.addEventListener("keydown", (e) => {
+  if (e.key === "Enter") saveModelDir(e.target.value.trim());
+});
+
+// native folder dialog for the model folder, reusing /api/pick-folder
+$("#btn-pick-model-dir")?.addEventListener("click", async () => {
+  let job_id;
+  try {
+    const res = await fetch("/api/pick-folder?title=" + encodeURIComponent("Choose a models folder"), { method: "POST" });
+    if (!res.ok) throw new Error();
+    job_id = (await res.json()).job_id;
+  } catch {
+    settingsStatus("dialog unavailable — type or paste the folder path instead");
+    $("#set-model-dir").focus();
+    return;
+  }
+  settingsStatus("waiting for folder selection…");
+  const timer = setInterval(async () => {
+    let j;
+    try { j = await (await fetch(`/api/jobs/${job_id}`)).json(); }
+    catch { return; }
+    if (j.status === "done") {
+      clearInterval(timer);
+      const folder = (j.metadata || {}).folder;
+      if (!folder) { settingsStatus(""); return; } // cancelled
+      $("#set-model-dir").value = folder;
+      saveModelDir(folder);
+    } else if (j.status === "error") {
+      clearInterval(timer);
+      settingsStatus("dialog unavailable — type or paste the folder path instead");
+    }
+  }, 800);
+});
 
 function updateCapEngineHelp() {
   const el = $("#set-capengine-help");

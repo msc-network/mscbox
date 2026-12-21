@@ -54,10 +54,14 @@ def _get_model():
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     name = "laion/clap-htsat-fused"
+    from . import paths
+    cache = paths.model_dir_override()
+    cache_dir = str(cache) if cache else None
     # use_kernels=False: transformers v5 auto-selects kernel packages that are
     # often absent ("Kernels are not available") — the pure-Python path is fine here
-    _MODEL = ClapModel.from_pretrained(name, use_kernels=False).to(device).eval()
-    proc = ClapProcessor.from_pretrained(name)
+    _MODEL = ClapModel.from_pretrained(name, use_kernels=False,
+                                       cache_dir=cache_dir).to(device).eval()
+    proc = ClapProcessor.from_pretrained(name, cache_dir=cache_dir)
     # Pre-compute text embeddings for the vocabulary (cached forever).
     with torch.no_grad():
         tin = proc(text=TAG_PHRASES, return_tensors="pt", padding=True).to(device)
@@ -155,13 +159,21 @@ _MOSS_PROMPT = (
 _MOSS: dict[str, tuple] = {}  # model id -> (model, processor) singletons
 
 
+def unload(clap: bool = False, moss_model_id: str | None = None):
+    """Drop loaded engine instances from memory (used when deleting a model)."""
+    global _MODEL, _TEXT_EMB
+    if clap:
+        _MODEL = None
+        _TEXT_EMB = None
+    if moss_model_id is not None:
+        _MOSS.pop(moss_model_id, None)
+
+
 def moss_installed(model_id: str | None = None) -> bool:
-    """True when the given MOSS variant's weights are in the local HF cache."""
-    import os
+    """True when the given MOSS variant's weights are in the local model folder."""
+    from . import paths
     model_id = model_id or MOSS_MODEL_ID
-    hf_home = os.environ.get("HF_HOME")
-    hub = (Path(hf_home) / "hub") if hf_home else (Path.home() / ".cache" / "huggingface" / "hub")
-    snap_dir = hub / f"models--{model_id.replace('/', '--')}" / "snapshots"
+    snap_dir = paths.hub_cache_dir() / f"models--{model_id.replace('/', '--')}" / "snapshots"
     if not snap_dir.exists():
         return False
     for snapshot in snap_dir.iterdir():
@@ -186,9 +198,12 @@ def _get_moss(model_id: str | None = None):
     if model_id in _MOSS:
         return _MOSS[model_id]
     import torch
+    from . import paths
     from .moss.modeling_moss_audio import MossAudioModel
     from .moss.processing_moss_audio import MossAudioProcessor
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    cache = paths.model_dir_override()
+    cache_dir = str(cache) if cache else None
     # transformers v5 defaults to compiled hub "kernels" (rotary, activation…)
     # whose lazy loading verifies publisher trust via the HF API — which fails
     # outright on rate limits. MOSS runs fine on native torch paths, so ask
@@ -196,13 +211,14 @@ def _get_moss(model_id: str | None = None):
     try:
         model = MossAudioModel.from_pretrained(
             model_id, trust_remote_code=True, torch_dtype="auto",
-            device_map=device, use_kernels=False)
+            device_map=device, use_kernels=False, cache_dir=cache_dir)
     except (TypeError, ValueError):
         model = MossAudioModel.from_pretrained(
             model_id, trust_remote_code=True, torch_dtype="auto",
-            device_map=device)
+            device_map=device, cache_dir=cache_dir)
     model.eval()
-    proc = MossAudioProcessor.from_pretrained(model_id, trust_remote_code=True)
+    proc = MossAudioProcessor.from_pretrained(model_id, trust_remote_code=True,
+                                              cache_dir=cache_dir)
     _MOSS[model_id] = (model, proc)
     return _MOSS[model_id]
 

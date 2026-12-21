@@ -189,27 +189,56 @@
 
   <!-- Settings view -->
   <section id="view-settings" hidden>
-    <div class="train-panel">
-      <h2>Settings</h2>
-      <p class="muted">Preferences are stored on the server and used as defaults across the app.</p>
-      <label style="display:block;margin:10px 0;color:var(--muted);font-size:12.5px">
-        Default base model
-        <select id="set-base" style="margin-left:8px;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:7px 10px;border-radius:6px;font-size:13.5px">
-          <option value="small">musicgen-small</option>
-          <option value="medium">musicgen-medium</option>
-        </select>
-      </label>
-      <p class="muted small" id="set-base-help"></p>
-      <label style="display:block;margin:10px 0;color:var(--muted);font-size:12.5px">
-        Caption engine
-        <select id="set-capengine" style="margin-left:8px;background:var(--bg);border:1px solid var(--border);color:var(--text);padding:7px 10px;border-radius:6px;font-size:13.5px">
-          <option value="clap">CLAP — fast phrase suggestions</option>
-          <option value="moss">MOSS-Audio-4B — descriptive captions (~10 GB)</option>
-          <option value="moss-8b">MOSS-Audio-8B — best quality, needs a big GPU (~16 GB)</option>
-        </select>
-      </label>
-      <p class="muted small" id="set-capengine-help"></p>
-      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
+    <div class="settings-layout">
+      <aside class="settings-side">
+        <h2>Settings</h2>
+        <p class="muted small">Preferences are stored on the server and used as defaults across the app.</p>
+        <nav class="settings-nav">
+          <a href="#settings-models">Model settings</a>
+          <a href="#settings-downloads">Downloaded models</a>
+          <a href="#settings-terms">Terms &amp; License</a>
+        </nav>
+      </aside>
+      <div class="settings-main">
+        <section id="settings-models" class="settings-group">
+          <h3>Model settings</h3>
+          <div class="settings-field">
+            <label for="set-base">Default base model</label>
+            <select id="set-base" class="settings-select">
+              <option value="small">musicgen-small</option>
+              <option value="medium">musicgen-medium</option>
+            </select>
+            <p class="muted small" id="set-base-help"></p>
+          </div>
+          <div class="settings-field">
+            <label for="set-capengine">Caption engine</label>
+            <select id="set-capengine" class="settings-select">
+              <option value="clap">CLAP — fast phrase suggestions</option>
+              <option value="moss">MOSS-Audio-4B — descriptive captions (~10 GB)</option>
+              <option value="moss-8b">MOSS-Audio-8B — best quality, needs a big GPU (~16 GB)</option>
+            </select>
+            <p class="muted small" id="set-capengine-help"></p>
+          </div>
+        </section>
+
+        <section id="settings-downloads" class="settings-group">
+          <h3>Downloaded models</h3>
+          <p class="muted small">mscbox stores every model in the model folder below. Delete models you no longer need to reclaim disk space — they download again on next use. Point mscbox at a folder that already contains models (for example another app's Hugging Face cache) to avoid re-downloading them.</p>
+          <div class="settings-folder-row">
+            <label for="set-model-dir">Model folder</label>
+            <input id="set-model-dir" class="settings-input" placeholder="Default Hugging Face cache" spellcheck="false">
+            <button id="btn-pick-model-dir" class="settings-btn" type="button">Browse…</button>
+            <button id="btn-save-model-dir" class="settings-btn primary" type="button">Save</button>
+          </div>
+          <p class="muted small" id="set-model-dir-help"></p>
+          <p class="muted small" id="settings-status"></p>
+          <table class="models-table">
+            <thead><tr><th>Model</th><th class="col-size">Size</th><th class="col-status">Status</th><th class="col-act"></th></tr></thead>
+            <tbody id="models-body"></tbody>
+          </table>
+        </section>
+
+        <section id="settings-terms" class="settings-group">
       <details id="terms-disclosure" style="margin:6px 0 12px">
         <summary style="cursor:pointer;color:var(--muted);font-size:13px">Terms &amp; License (v1.2)</summary>
         <div style="border:1px solid var(--border);border-radius:8px;padding:14px 16px;margin-top:10px;font-size:12.5px;line-height:1.65;color:var(--muted);max-width:760px">
@@ -224,8 +253,9 @@
           <p><strong style="color:var(--text)">Full text:</strong> <a href="https://mscbox.com/terms.html" target="_blank" rel="noopener">mscbox.com/terms.html</a> · repository copies: <code>docs/TERMS.md</code>, <code>THIRD_PARTY_NOTICES.md</code>. Cromon Ltd, registered in England &amp; Wales — contact via GitHub issues/discussions.</p>
         </div>
       </details>
-      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0">
-      <p class="muted small">mscbox <span id="app-version">…</span> · <a href="https://github.com/msc-network/mscbox/blob/main/CHANGELOG.md" target="_blank" rel="noopener">changelog</a></p>
+        </section>
+        <p class="muted small">mscbox <span id="app-version">…</span> · <a href="https://github.com/msc-network/mscbox/blob/main/CHANGELOG.md" target="_blank" rel="noopener">changelog</a></p>
+      </div>
     </div>
   </section>
 </main>

@@ -65,6 +65,7 @@ class ScanRequest(BaseModel):
 class SettingsUpdate(BaseModel):
     base_model: str | None = None
     caption_engine: str | None = None  # "clap" (default) or "moss"
+    model_dir: str | None = None  # optional models-folder override (empty clears)
 
 
 def create_app(manifest_path: str | Path | None = None,
@@ -82,12 +83,13 @@ def create_app(manifest_path: str | Path | None = None,
     settings_path = manifest_path.parent / "settings.json"
     state = {"manifest": None, "models_cached": {}, "jobs": {}, "cancel_events": {},
              "train_busy": False, "prep_busy": False, "cap_busy": False,
-             "settings": {"base_model": "small", "caption_engine": "clap"}}
+             "settings": {"base_model": "small", "caption_engine": "clap",
+                          "model_dir": ""}}
     try:
         if settings_path.exists():
             loaded = json.loads(settings_path.read_text(encoding="utf-8"))
             state["settings"].update({k: v for k, v in loaded.items()
-                                      if k in ("base_model", "caption_engine")})
+                                      if k in ("base_model", "caption_engine", "model_dir")})
     except (OSError, json.JSONDecodeError):
         pass
     jobs_lock = threading.Lock()
@@ -379,7 +381,7 @@ def create_app(manifest_path: str | Path | None = None,
         return {"job_id": job_id}
 
     # ---- API: native folder picker ----------------------------------------------
-    def _run_pick_folder(job_id: str):
+    def _run_pick_folder(job_id: str, title: str = "Choose your music folder"):
         try:
             with jobs_lock:
                 state["jobs"][job_id]["status"] = "picking"
@@ -388,7 +390,7 @@ def create_app(manifest_path: str | Path | None = None,
             root = tk.Tk()
             root.withdraw()
             root.attributes("-topmost", True)
-            folder = filedialog.askdirectory(title="Choose your music folder")
+            folder = filedialog.askdirectory(title=title)
             root.destroy()
             with jobs_lock:
                 state["jobs"][job_id].update(
@@ -398,12 +400,13 @@ def create_app(manifest_path: str | Path | None = None,
                 state["jobs"][job_id].update(status="error", error=str(e)[-300:])
 
     @app.post("/api/pick-folder")
-    def pick_folder():
+    def pick_folder(title: str = "Choose your music folder"):
         job_id = uuid.uuid4().hex[:8]
         with jobs_lock:
             state["jobs"][job_id] = {"status": "queued", "kind": "pick",
                                      "log": []}
-        threading.Thread(target=_run_pick_folder, args=(job_id,), daemon=True).start()
+        threading.Thread(target=_run_pick_folder, args=(job_id, title),
+                         daemon=True).start()
         return {"job_id": job_id}
 
     # ---- API: track audio preview ----------------------------------------------
@@ -799,8 +802,10 @@ def create_app(manifest_path: str | Path | None = None,
     def caption_engines():
         """Available captioning backends and whether their weights are local."""
         from .captioning import MOSS_ENGINES, moss_engine_info
+        clap_root = _model_repo_dir("laion/clap-htsat-fused")
         engines = [
-            {"id": "clap", "name": "CLAP (fast)", "installed": True,
+            {"id": "clap", "name": "CLAP (fast)",
+             "installed": clap_root.is_dir() and _dir_size(clap_root) > 0,
              "description": "laion/clap-htsat-fused \u2014 scores a fixed phrase vocabulary; instant, no download."},
         ]
         names = {"moss": "MOSS-Audio-4B", "moss-8b": "MOSS-Audio-8B"}
@@ -812,6 +817,88 @@ def create_app(manifest_path: str | Path | None = None,
                  "description": (f"OpenMOSS-Team \u2014 writes free-form descriptions; {size} "
                                  f"download on first use, slower per track.")})
         return {"engines": engines}
+
+    # ---- API: downloaded models (list / delete) ---------------------------------
+    # The models mscbox knows about, wherever they live (default HF cache or a
+    # user-configured models folder). Deleting removes that model's cache dir
+    # and evicts any in-memory copy; it re-downloads on next use.
+    KNOWN_MODELS = (
+        {"key": "musicgen-small", "model_id": "facebook/musicgen-small",
+         "label": "musicgen-small",
+         "desc": "Base model — fast generation & training (~0.6 GB)"},
+        {"key": "musicgen-medium", "model_id": "facebook/musicgen-medium",
+         "label": "musicgen-medium",
+         "desc": "Base model — better long-form coherence (~3.2 GB)"},
+        {"key": "clap", "model_id": "laion/clap-htsat-fused",
+         "label": "CLAP",
+         "desc": "Caption engine — fast phrase suggestions (~2 GB)"},
+        {"key": "moss-4b", "model_id": "OpenMOSS-Team/MOSS-Audio-4B-Instruct",
+         "label": "MOSS-Audio-4B",
+         "desc": "Caption engine — descriptive captions (~10 GB)"},
+        {"key": "moss-8b", "model_id": "OpenMOSS-Team/MOSS-Audio-8B-Instruct",
+         "label": "MOSS-Audio-8B",
+         "desc": "Caption engine — highest quality, large GPU (~16 GB)"},
+    )
+
+    def _model_repo_dir(model_id: str) -> Path:
+        return paths.hub_cache_dir() / ("models--" + model_id.replace("/", "--"))
+
+    def _dir_size(root: Path) -> int:
+        """Total bytes under a model cache dir.
+
+        We scan the whole repo dir, not just blobs/ — some caches hold real
+        files directly under snapshots/ with empty blobs/.
+        """
+        total = 0
+        scan = root
+        for f in scan.rglob("*"):
+            try:
+                if f.is_file():
+                    total += f.stat().st_size
+            except OSError:
+                continue
+        return total
+
+    @app.get("/api/models")
+    def list_models():
+        out = []
+        for m in KNOWN_MODELS:
+            root = _model_repo_dir(m["model_id"])
+            size = _dir_size(root) if root.is_dir() else 0
+            out.append({**m, "installed": size > 0, "size_bytes": size})
+        return {"models": out, "cache_dir": str(paths.hub_cache_dir())}
+
+    @app.delete("/api/models/{key}")
+    def delete_model(key: str):
+        m = next((x for x in KNOWN_MODELS if x["key"] == key), None)
+        if m is None:
+            raise HTTPException(404, "Unknown model")
+        root = _model_repo_dir(m["model_id"])
+        if not root.is_dir():
+            raise HTTPException(404, f"{m['label']} is not downloaded")
+        with jobs_lock:
+            active = [j for j in state["jobs"].values()
+                      if j.get("status") in ("queued", "picking", "preparing",
+                                             "training", "generating", "captioning")]
+            if active:
+                raise HTTPException(
+                    409, "A job is still running — stop or wait for it before deleting models")
+        import shutil
+        freed = _dir_size(root)
+        try:
+            shutil.rmtree(root)
+        except OSError as e:
+            raise HTTPException(500, f"could not delete {root}: {e}")
+        # evict in-memory copies so the next use reloads (or re-downloads)
+        with jobs_lock:
+            for k in [k for k in state["models_cached"] if m["model_id"] in k]:
+                state["models_cached"].pop(k, None)
+        from . import captioning
+        if key == "clap":
+            captioning.unload(clap=True)
+        elif key in ("moss-4b", "moss-8b"):
+            captioning.unload(moss_model_id=m["model_id"])
+        return {"ok": True, "freed_bytes": freed}
 
     @app.post("/api/settings")
     def update_settings(upd: SettingsUpdate):
@@ -826,6 +913,8 @@ def create_app(manifest_path: str | Path | None = None,
             resolved = resolve_base_model(upd.base_model)
             state["settings"]["base_model"] = (
                 next((k for k, v in BASE_MODELS.items() if v == resolved), resolved))
+        if upd.model_dir is not None:
+            state["settings"]["model_dir"] = upd.model_dir.strip()
         settings_path.write_text(json.dumps(state["settings"], indent=2), encoding="utf-8")
         return dict(state["settings"])
 

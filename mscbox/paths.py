@@ -18,6 +18,7 @@ above relocates manifests, clips, token caches, adapters and generations.
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -101,3 +102,34 @@ def adapters_dir() -> Path:
 def generated_dir() -> Path:
     """Finished generations (.wav + sidecar .json metadata)."""
     return data_dir() / "generated"
+
+
+def model_dir_override() -> Path | None:
+    """User-configured models folder (settings.json ``model_dir``), if set.
+
+    Lets people point mscbox at a folder that already contains models — e.g.
+    another app's Hugging Face cache — instead of downloading again.
+    """
+    try:
+        data = json.loads(settings_path().read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    d = data.get("model_dir")
+    if not d:
+        return None
+    return Path(str(d)).expanduser()
+
+
+def hub_cache_dir() -> Path:
+    """Directory mscbox reads and downloads Hugging Face model caches in.
+
+    Either the configured models folder, or the default HF cache. The layout
+    inside matches the HF hub cache: ``models--org--name/`` subfolders.
+    """
+    override = model_dir_override()
+    if override is not None:
+        return override
+    hf_home = os.environ.get("HF_HOME")
+    if hf_home:
+        return Path(hf_home) / "hub"
+    return Path.home() / ".cache" / "huggingface" / "hub"
