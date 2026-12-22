@@ -161,6 +161,10 @@ def run_acestep_training(
         raise AceStepError("ACE-Step found no usable audio in the staged dataset")
     progress(f"dataset ready — {scanned} tracks")
 
+    # 2b. the training routes need the model loaded up front — the server
+    # only lazy-initialises for generation jobs
+    acestep.ensure_model_ready(port, progress)
+
     # 3. preprocess to tensors (async, poll for progress)
     progress("preprocessing audio to tensors (this can take a while)…")
     tensor_dir.mkdir(parents=True, exist_ok=True)

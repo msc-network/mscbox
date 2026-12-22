@@ -189,18 +189,41 @@ def health(port: int = API_PORT, timeout: float = 2.0) -> dict | None:
 
 
 def _ready_server(port: int, span: int = 12) -> int | None:
-    """Find an existing ACE-Step server that is healthy AND has finished
-    loading its model, scanning ``port``..``port + span``. Servers spawned by
-    an earlier mscbox session (or a hard-killed one) keep running on fallback
-    ports; reusing them avoids stacking new 17 GB loads on the GPU."""
+    """Find an existing ACE-Step server, scanning ``port``..``port + span``.
+    Servers spawned by an earlier mscbox session (or a hard-killed one) keep
+    running on fallback ports; reusing them avoids stacking new 17 GB loads
+    on the GPU. Model initialisation state does not matter here — callers
+    that need the model loaded use :func:`ensure_model_ready`."""
     for p in range(port, port + span):
         try:
             h = health(p)
         except Exception:
             continue
-        if h is not None and (h.get("data") or {}).get("models_initialized"):
+        data = (h or {}).get("data") or {}
+        if data.get("service") == "ACE-Step API":
             return p
     return None
+
+
+def ensure_model_ready(port: int, log: Callable[[str], None] = lambda _: None,
+                       timeout: float = 900.0) -> None:
+    """Make sure the server's model is actually loaded before use.
+
+    The ACE-Step server initialises its model lazily — but only for
+    *generate* jobs. The training routes require it up front and answer
+    "Model not initialized" otherwise, so training must trigger the explicit
+    ``/v1/init`` endpoint first. First load takes a few minutes.
+    """
+    h = health(port)
+    if h is not None and ((h.get("data") or {}).get("models_initialized")):
+        return
+    log("loading ACE-Step model into memory (first load can take a few minutes)…")
+    _post(port, "/v1/init", {}, timeout=timeout)
+    h = health(port)
+    if not ((h or {}).get("data") or {}).get("models_initialized"):
+        raise AceStepError(
+            "ACE-Step model failed to initialise — free some GPU memory "
+            "(close other apps and loaded models) and try again")
 
 
 def start_server(root: Path, port: int = API_PORT,
