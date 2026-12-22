@@ -40,9 +40,17 @@ jobs:
           fi
 
   pypi:
-    # Publish the Python package to PyPI on every version tag. Requires a repo
-    # secret PYPI_API_TOKEN (PyPI account settings -> API tokens, project-scoped).
+    # Publish the Python package to PyPI on every version tag.
+    # Uses PyPI trusted publishing (OIDC — no secret) when no secret is set.
+    # One-time PyPI setup: pypi.org -> mscbox -> Publishing -> add a trusted
+    # publisher (GitHub Actions, owner: msc-network, repo: mscbox,
+    # workflow: release.yml). Alternatively set a repo secret PYPI_API_TOKEN
+    # (PyPI account settings -> API tokens, project-scoped) and it takes
+    # precedence over trusted publishing.
     runs-on: ubuntu-latest
+    permissions:
+      id-token: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
 
@@ -59,7 +67,11 @@ jobs:
           PYPI_API_TOKEN: ${{ secrets.PYPI_API_TOKEN }}
         run: |
           source "$HOME/.local/bin/env" 2>/dev/null || export PATH="$HOME/.local/bin:$PATH"
-          uv publish --token "$PYPI_API_TOKEN" dist/*
+          if [ -n "$PYPI_API_TOKEN" ]; then
+            uv publish --token "$PYPI_API_TOKEN" dist/*
+          else
+            uv publish --trusted-publishing always dist/*
+          fi
 
   build:
     needs: create-release
