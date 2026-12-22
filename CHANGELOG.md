@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Caption/tag clear semantics documented**: the retraining guide now explains that "Clear captions" intentionally keeps tags (captions are the training signal; tags are the prompt-writing toolbox that never reaches training)
 
 ### Fixed
+- **Collected ACE-Step adapters couldn't be loaded for generation** — the engine saves PEFT weights inside an `adapter/` subfolder of each checkpoint, so collected adapter directories kept the weights one level deeper than the server's loader expects (`adapter_config.json` at the top level). The collector now flattens the directory, and adapters collected before the fix self-heal on first use
 - **ACE-Step server start no longer dies on a busy port** — port 8001 is a popular development port (uvicorn's default, Docker containers, …); when something else holds it, the server now steps forward to the next free port and reports it, instead of exiting with "address already in use" and a generic error
 - **No more stacking ACE-Step servers on the GPU** — before launching a new ACE-Step server, mscbox now reuses an existing healthy one found on any nearby port, instead of piling another ~17 GB load on top after every restart
 - **ACE-Step training kept nothing if stopped early** — the first checkpoint only landed at epoch 50 (25% of the default run), so stopping before that saved no adapter at all; checkpoints now save every 5 epochs (10 for long runs), matching the ACE-Step docs' own default

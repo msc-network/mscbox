@@ -312,6 +312,27 @@ def _adapter_weights(dir: Path) -> bool:
         or (dir / "lora_weights.pt").exists()
 
 
+_ADAPTER_MARKERS = ("adapter_config.json", "lokr_weights.safetensors")
+
+
+def _flatten_adapter_dir(d: Path) -> None:
+    """ACE-Step saves PEFT weights inside an ``adapter/`` subfolder of the
+    checkpoint, but the server's loader expects ``adapter_config.json`` /
+    ``lokr_weights.safetensors`` at the top level of the adapter directory.
+    Move the marker files (and their siblings) up one level when nested."""
+    if any((d / m).exists() for m in _ADAPTER_MARKERS):
+        return
+    for sub in d.iterdir():
+        if sub.is_dir() and any((sub / m).exists() for m in _ADAPTER_MARKERS):
+            for f in sub.iterdir():
+                shutil.move(str(f), str(d / f.name))
+            try:
+                sub.rmdir()
+            except OSError:
+                pass
+            break
+
+
 def _collect_adapter(name: str, train_out: Path, **kw) -> dict:
     src = _latest_checkpoint(train_out)
     if src is None or not _adapter_weights(src):
@@ -322,6 +343,7 @@ def _collect_adapter(name: str, train_out: Path, **kw) -> dict:
     if dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(src, dest)
+    _flatten_adapter_dir(dest)
     meta = {
         "engine": "acestep",
         "method": kw["method"],
@@ -344,9 +366,13 @@ def _collect_adapter(name: str, train_out: Path, **kw) -> dict:
 # --------------------------------------------------------------------------
 
 def adapter_path(name: str) -> Path | None:
-    """Resolve an ACE-Step adapter name to its folder, or None."""
+    """Resolve an ACE-Step adapter name to its folder, or None.
+    Self-heals adapters collected before the nesting fix."""
     d = paths.acestep_adapters_dir() / name
-    return d if (d.is_dir() and _adapter_weights(d)) else None
+    if not (d.is_dir() and _adapter_weights(d)):
+        return None
+    _flatten_adapter_dir(d)
+    return d
 
 
 def list_acestep_adapters() -> list[dict]:
