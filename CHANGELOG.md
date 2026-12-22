@@ -7,11 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-- **ACE-Step server start no longer dies on a busy port** — port 8001 is a popular development port (uvicorn's default, Docker containers, …); when something else holds it, the server now steps forward to the next free port and reports it, instead of exiting with "address already in use" and a generic error
-- **No more stacking ACE-Step servers on the GPU** — before launching a new ACE-Step server, mscbox now reuses an existing healthy one found on any nearby port, instead of piling another ~17 GB load on top after every restart
-- **ACE-Step training no longer dies at "preprocessing"** — the ACE-Step server only loads its model lazily for *generate* jobs; the training routes answer "Model not initialized" until then, so runs failed silently right after the dataset scan. Training now explicitly triggers the server's `/v1/init` endpoint and waits (with a progress message) before preprocessing begins, and reports a clear GPU-memory hint if initialisation fails
-
 ### Added
 - **ACE-Step training pipeline** — the Train page now has a *Train engine* selector: besides MusicGen clip-LoRA you can train **ACE-Step LoRA or LoKr adapters directly on the full tracks** in your library, using their captions (no prepare/tokenize needed). mscbox stages the dataset automatically (hard-linked audio + caption/annotation files, with BPM/key mined from your captions), then drives the ACE-Step server's training API end to end: dataset scan → tensor preprocessing with `n/m` progress → training with live epoch/loss updates → the finished checkpoint is saved into the shared adapter library with full metadata. Stop training works mid-run (saved checkpoints are kept). LoKr is the recommended fast path (minutes instead of hours)
 - **ACE-Step adapters in the adapter library & Generate page** — trained ACE-Step adapters list alongside MusicGen ones (with an Engine column showing method, epochs and track count, and delete support); the Generate page's Adapter dropdown now shows the selected engine's adapters, loads/unloads them on the ACE-Step server automatically per generation, and offers a **LoRA strength** control to blend an adapter with the base model. Last-used adapter is remembered per engine
@@ -26,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Model manager** — Settings now lists every model mscbox knows about (both base models, CLAP, MOSS 4B/8B) with its real on-disk size and an Installed badge, plus a **Delete** button per model to reclaim disk space (guarded while a job is running; re-downloads on next use). The caption-engine "installed" probe is now a real disk check instead of a hardcoded value
 - **Models-folder override** — a *Models folder* setting (with native folder picker) lets you point mscbox at an existing Hugging Face hub cache so it reuses already-downloaded models instead of fetching them again; leave it empty for the default cache
 - **Pluggable caption engines** — Settings now has a *Caption engine* selector: the fast CLAP phrase-scorer (default, no download) or either **MOSS-Audio** variant — **4B** (~10 GB) or the larger **8B** (~16 GB, needs ~17 GB VRAM) — which write free-form descriptive captions (genre, mood, instrumentation, tempo feel, production) instead of picking from a fixed vocabulary. MOSS weights download on first use with progress shown in the auto-caption log; per-track captioning explains itself if the model isn't installed yet. Model code vendored under `mscbox/moss/` (Apache-2.0)
+- Caption export/import in the Library toolbar: **Export captions** downloads every caption and tag as a portable JSON file (keyed by content hash, with filename for humans); **Import captions** re-applies it to matching tracks after a library reset or on another machine — hashes are authoritative, filenames are the fallback, and you choose overwrite-vs-fill-blanks at import time
+- `docs/FEATURE_IDEAS.md` — running wishlist so good ideas stop getting lost between sessions
 
 ### Changed
 - Auto-captioning now **persists its suggested phrases as keyword tags** on each track (previously computed and discarded). Tags feed the prompt-helper chips and appear in caption exports. "Auto-caption all" targets any included track missing a caption *or* tags, so existing libraries can be backfilled with one click
@@ -38,6 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Caption/tag clear semantics documented**: the retraining guide now explains that "Clear captions" intentionally keeps tags (captions are the training signal; tags are the prompt-writing toolbox that never reaches training)
 
 ### Fixed
+- **ACE-Step server start no longer dies on a busy port** — port 8001 is a popular development port (uvicorn's default, Docker containers, …); when something else holds it, the server now steps forward to the next free port and reports it, instead of exiting with "address already in use" and a generic error
+- **No more stacking ACE-Step servers on the GPU** — before launching a new ACE-Step server, mscbox now reuses an existing healthy one found on any nearby port, instead of piling another ~17 GB load on top after every restart
+- **ACE-Step training no longer dies at "preprocessing"** — the ACE-Step server only loads its model lazily for *generate* jobs; the training routes answer "Model not initialized" until then, so runs failed silently right after the dataset scan. Training now explicitly triggers the server's `/v1/init` endpoint and waits (with a progress message) before preprocessing begins, and reports a clear GPU-memory hint if initialisation fails
 - **Only models you actually downloaded show as extras**: the model manager now lists just the models mscbox itself fetched (tracked in settings), so dependency models (encodec, CLIP encoders, tokenizers) shared in a Hugging Face cache no longer clutter the list; deleting a tracked extra also untracks it, and no longer crashes when its folder is already gone
 - **MOSS captions no longer cut off mid-sentence**: generation budget raised 160 → 256 tokens; if a caption still hits the limit it now ends with an explicit `…` so truncation is obvious
 - **CLAP caption engine works under transformers v5 again**: model loads with `use_kernels=False` — switching back to CLAP after using MOSS no longer fails with "Kernels are not available"
@@ -46,12 +46,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Only one caption can run at a time: starting a second caption while one is in flight returns a clear "another caption is already running" message instead of queueing silently or racing
 - MOSS caption engine works end-to-end under **transformers v5**: vendored model code patched for the v5 Whisper-encoder return-type change and for v5's generation loop (each decode step passes the growing full sequence, so the audio-token mask is now extended to match inside `forward`). Model also loads with `use_kernels=False`, avoiding HF-API publisher-trust checks that fail outright under rate limits
 - MOSS captioning is **much faster**: the vendored model now returns and reuses a proper KV cache under transformers v5 (`prepare_inputs_for_generation` delegates to the generic v5 implementation and strips audio tensors on decode steps). Previously every generated token re-ran the full ~1200-token sequence *including the audio encoder*; caption generation drops from ~30–70 s/track to ~15 s (plus one-time model load)
-
-### Added
-- Caption export/import in the Library toolbar: **Export captions** downloads every caption and tag as a portable JSON file (keyed by content hash, with filename for humans); **Import captions** re-applies it to matching tracks after a library reset or on another machine — hashes are authoritative, filenames are the fallback, and you choose overwrite-vs-fill-blanks at import time
-- `docs/FEATURE_IDEAS.md` — running wishlist so good ideas stop getting lost between sessions
-
-### Fixed
 - External links open in the system browser again inside the desktop app: Tauri 2 gates commands from remote origins behind explicit ACL permissions, and `open_external` had none — added an app-level permission (`allow-open-external`) wired into the default capability
 
 ## [0.1.4] - 2026-12-20
