@@ -188,17 +188,33 @@ def health(port: int = API_PORT, timeout: float = 2.0) -> dict | None:
         return None
 
 
+def _ready_server(port: int, span: int = 12) -> int | None:
+    """Find an existing ACE-Step server that is healthy AND has finished
+    loading its model, scanning ``port``..``port + span``. Servers spawned by
+    an earlier mscbox session (or a hard-killed one) keep running on fallback
+    ports; reusing them avoids stacking new 17 GB loads on the GPU."""
+    for p in range(port, port + span):
+        try:
+            h = health(p)
+        except Exception:
+            continue
+        if h is not None and (h.get("data") or {}).get("models_initialized"):
+            return p
+    return None
+
+
 def start_server(root: Path, port: int = API_PORT,
                  log: Callable[[str], None] = lambda _: None
                  ) -> tuple[subprocess.Popen | None, int]:
     """Launch the ACE-Step API server hidden; wait until /health answers.
 
-    Returns ``(proc, port)`` — ``proc`` is None when a healthy server was
-    already running. If the preferred port is taken by something else (a very
-    common story on 8001), the next free port is used and reported back.
+    Returns ``(proc, port)`` — ``proc`` is None when an existing server was
+    reused. If the preferred port is taken by something else (a very common
+    story on 8001), the next free port is used and reported back.
     """
-    if health(port) is not None:
-        return None, port  # already running (e.g. an earlier install or manual start)
+    reuse = _ready_server(port)
+    if reuse is not None:
+        return None, reuse  # already running with the model loaded
     port = _free_port(port)
     exe = venv_exe(root, "acestep-api")
     if not exe.exists():

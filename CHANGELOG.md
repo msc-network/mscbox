@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 - **ACE-Step server start no longer dies on a busy port** — port 8001 is a popular development port (uvicorn's default, Docker containers, …); when something else holds it, the server now steps forward to the next free port and reports it, instead of exiting with "address already in use" and a generic error
+- **No more stacking ACE-Step servers on the GPU** — before launching a new ACE-Step server, mscbox now reuses an existing healthy one (with its model already loaded) found on any nearby port, instead of piling another ~17 GB load on top after every restart
 
 ### Added
 - **ACE-Step training pipeline** — the Train page now has a *Train engine* selector: besides MusicGen clip-LoRA you can train **ACE-Step LoRA or LoKr adapters directly on the full tracks** in your library, using their captions (no prepare/tokenize needed). mscbox stages the dataset automatically (hard-linked audio + caption/annotation files, with BPM/key mined from your captions), then drives the ACE-Step server's training API end to end: dataset scan → tensor preprocessing with `n/m` progress → training with live epoch/loss updates → the finished checkpoint is saved into the shared adapter library with full metadata. Stop training works mid-run (saved checkpoints are kept). LoKr is the recommended fast path (minutes instead of hours)
