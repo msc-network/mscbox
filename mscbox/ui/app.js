@@ -1369,14 +1369,24 @@ async function startTrain() {
 
 $("#btn-train").addEventListener("click", startTrain);
 
-// LR field carries the method default; swap it when the method changes,
-// but keep a custom value the user typed (anything that isn't a known default)
+// LR + Epochs fields carry the method defaults; swap them when the method
+// changes, but keep custom values the user typed (anything not a known default)
 const ACE_LR_DEFAULTS = { lokr: "0.03", lora: "0.0001" };
+const ACE_EPOCH_DEFAULTS = { lokr: "50", lora: "10" };
+const ACE_EPOCH_LEGACY = ["500"]; // old shared default — treat as "unset"
 $("#train-ace-method").addEventListener("change", () => {
+  const method = $("#train-ace-method").value;
   const lrEl = $("#train-ace-lr");
-  const cur = lrEl.value.trim();
-  const isDefault = !cur || Object.values(ACE_LR_DEFAULTS).includes(cur);
-  if (isDefault) lrEl.value = ACE_LR_DEFAULTS[$("#train-ace-method").value];
+  const lrCur = lrEl.value.trim();
+  if (!lrCur || Object.values(ACE_LR_DEFAULTS).includes(lrCur)) {
+    lrEl.value = ACE_LR_DEFAULTS[method];
+  }
+  const epEl = $("#train-ace-epochs");
+  const epCur = epEl.value.trim();
+  if (!epCur || ACE_EPOCH_LEGACY.includes(epCur)
+      || Object.values(ACE_EPOCH_DEFAULTS).includes(epCur)) {
+    epEl.value = ACE_EPOCH_DEFAULTS[method];
+  }
 });
 
 // train engine toggle: MusicGen (clip LoRA) vs ACE-Step (full-track LoRA/LoKr)

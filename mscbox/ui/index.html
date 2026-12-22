@@ -136,7 +136,7 @@
               <option value="lora">LoRA</option>
             </select>
           </label>
-          <label>Epochs <input id="train-ace-epochs" type="number" min="10" max="5000" value="500" title="10–20 tracks → ~800 epochs; larger libraries → ~500"></label>
+          <label>Epochs <input id="train-ace-epochs" type="number" min="1" max="5000" value="50" title="One epoch = one pass over every track in the library, so big libraries need far fewer epochs than the ACE-Step docs' 500 (tuned for small demo sets). LoKr: start ~50; LoRA: ~10. Checkpoints save every few epochs, so you can stop early at any time without losing progress"></label>
           <label>LR <input id="train-ace-lr" type="number" step="any" min="0" value="0.03" title="Learning rate — prefilled with the method default (LoKr 0.03, LoRA 0.0001) and updated when you switch method. Too high: mushy/divergent output; too low: barely any style change."></label>
           <label>Batch <input id="train-ace-batch" type="number" min="1" max="8" value="1"></label>
         </div>

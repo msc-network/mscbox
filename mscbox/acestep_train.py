@@ -189,7 +189,9 @@ def run_acestep_training(
 
     # 4. start training
     lr = lr if lr else (0.03 if method == "lokr" else 1e-4)
-    save_every = max(1, min(epochs // 5, 50))
+    # checkpoint often enough that stopping at any point keeps progress —
+    # the ACE-Step docs' own default is every 5 epochs
+    save_every = 5 if epochs <= 100 else 10
     if method == "lokr":
         payload = {
             "tensor_dir": str(tensor_dir), "output_dir": str(train_out),
