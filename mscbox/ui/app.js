@@ -1093,6 +1093,8 @@ async function loadStatus() {
     if (vEl && s.version) vEl.textContent = `v${s.version}`;
     const el = $("#dataset-status");
     el.textContent = parts.join(" · ");
+    const cEl = $("#train-ace-count");
+    if (cEl) cEl.textContent = s.included;
     el.classList.toggle("warn", s.prepare_stale && s.clips !== null || (!s.clips && s.included > 0));
     if (el.classList.contains("warn")) {
       el.textContent += " — dataset is stale, re-run “Prepare & tokenize”";
@@ -1335,12 +1337,27 @@ async function startTrain() {
   status.textContent = "starting training job…";
 
   const ace = $("#train-engine").value === "acestep";
+  const numOr = (id) => { const v = $(id).value.trim(); return v === "" ? null : +v; };
   const body = ace ? {
     name,
     method: $("#train-ace-method").value,
     epochs: +$("#train-ace-epochs").value,
-    lr: $("#train-ace-lr").value.trim() === "" ? null : +$("#train-ace-lr").value,
+    lr: numOr("#train-ace-lr"),
     batch_size: +$("#train-ace-batch").value,
+    // advanced tuning — null/blank keeps the ACE-Step engine default
+    rank: numOr("#adv-rank"),
+    alpha: numOr("#adv-alpha"),
+    dropout: numOr("#adv-lora-dropout"),
+    use_fp8: $("#adv-lora-fp8").checked,
+    lokr_factor: numOr("#adv-lokr-factor"),
+    lokr_decompose_both: $("#adv-lokr-both").checked,
+    lokr_use_tucker: $("#adv-lokr-tucker").checked,
+    lokr_use_scalar: $("#adv-lokr-scalar").checked,
+    lokr_weight_decompose: $("#adv-lokr-dora").checked,
+    gradient_accumulation: numOr("#adv-gacc"),
+    seed: numOr("#adv-seed"),
+    gradient_checkpointing: $("#adv-gc").checked,
+    save_every: numOr("#adv-save"),
   } : {
     name,
     base_model: $("#train-base").value,
@@ -1374,6 +1391,11 @@ $("#btn-train").addEventListener("click", startTrain);
 const ACE_LR_DEFAULTS = { lokr: "0.03", lora: "0.0001" };
 const ACE_EPOCH_DEFAULTS = { lokr: "50", lora: "10" };
 const ACE_EPOCH_LEGACY = ["500"]; // old shared default — treat as "unset"
+function updateAdvMethodUI() {
+  const lokr = $("#train-ace-method").value === "lokr";
+  $("#adv-lora-group").hidden = lokr;
+  $("#adv-lokr-group").hidden = !lokr;
+}
 $("#train-ace-method").addEventListener("change", () => {
   const method = $("#train-ace-method").value;
   const lrEl = $("#train-ace-lr");
@@ -1387,7 +1409,9 @@ $("#train-ace-method").addEventListener("change", () => {
       || Object.values(ACE_EPOCH_DEFAULTS).includes(epCur)) {
     epEl.value = ACE_EPOCH_DEFAULTS[method];
   }
+  updateAdvMethodUI();
 });
+updateAdvMethodUI();
 
 // train engine toggle: MusicGen (clip LoRA) vs ACE-Step (full-track LoRA/LoKr)
 const TRAIN_ENGINE_KEY = "mscbox.trainEngine";

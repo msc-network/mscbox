@@ -71,11 +71,23 @@ class TrainRequest(BaseModel):
 class AceStepTrainRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80, pattern=r"^[\w .-]+$")
     method: Literal["lora", "lokr"] = "lora"
-    epochs: int = Field(default=500, ge=10, le=5000)
+    epochs: int = Field(default=500, ge=1, le=5000)
     lr: float | None = Field(default=None, gt=0.0, lt=1.0)  # null = method default
     batch_size: int = Field(default=1, ge=1, le=8)
-    rank: int = Field(default=64, ge=2, le=256)
-    alpha: int = Field(default=128, ge=2, le=512)
+    # --- advanced tuning (null = ACE-Step engine default) ---
+    rank: int | None = Field(default=None, ge=1, le=256)          # adapter dim (LoRA rank / LoKr linear dim)
+    alpha: int | None = Field(default=None, ge=1, le=512)         # adapter alpha scaling
+    dropout: float | None = Field(default=None, ge=0.0, le=1.0)   # LoRA only
+    use_fp8: bool | None = None                                    # LoRA only
+    lokr_factor: int | None = Field(default=None, ge=-1, le=8)    # LoKr only (-1 = auto)
+    lokr_decompose_both: bool | None = None                        # LoKr only
+    lokr_use_tucker: bool | None = None                            # LoKr only
+    lokr_use_scalar: bool | None = None                            # LoKr only
+    lokr_weight_decompose: bool | None = None                      # LoKr only (DoRA)
+    gradient_accumulation: int | None = Field(default=None, ge=1, le=32)
+    seed: int | None = None
+    gradient_checkpointing: bool | None = None                     # trades speed for VRAM
+    save_every: int | None = Field(default=None, ge=1, le=500)     # null = auto (5/10)
 
 
 class MoveModelsRequest(BaseModel):
@@ -753,7 +765,16 @@ def create_app(manifest_path: str | Path | None = None,
             meta = acestep_train.run_acestep_training(
                 name=req.name, method=req.method, port=port, tracks=tracks,
                 epochs=req.epochs, lr=req.lr, batch_size=req.batch_size,
-                rank=req.rank, alpha=req.alpha, engine_root=root,
+                rank=req.rank, alpha=req.alpha, dropout=req.dropout,
+                use_fp8=req.use_fp8, lokr_factor=req.lokr_factor,
+                lokr_decompose_both=req.lokr_decompose_both,
+                lokr_use_tucker=req.lokr_use_tucker,
+                lokr_use_scalar=req.lokr_use_scalar,
+                lokr_weight_decompose=req.lokr_weight_decompose,
+                gradient_accumulation=req.gradient_accumulation,
+                seed=req.seed,
+                gradient_checkpointing=req.gradient_checkpointing,
+                save_every=req.save_every, engine_root=root,
                 progress=job_log,
                 should_stop=lambda: cancel_ev.is_set())
             with jobs_lock:

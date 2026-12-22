@@ -232,6 +232,9 @@ audio { width: 100%; margin-top: 10px; }
 
 /* training tab */
 .train-panel h2, .adapter-panel h2 { font-size: 15px; margin: 4px 0 8px; }
+#train-ace-adv input[type="checkbox"] { width: auto; accent-color: var(--accent); margin-top: 0; }
+#train-ace-adv .train-form label.chk { flex-direction: row; align-items: center; gap: 6px; }
+#train-ace-adv .train-form label.chk .muted { font-size: 11px; }
 .adapter-panel { margin-top: 18px; }
 .train-form {
   display: flex; gap: 14px; align-items: flex-end; flex-wrap: wrap; margin: 12px 0;

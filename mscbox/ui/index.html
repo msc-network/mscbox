@@ -128,7 +128,8 @@
       </div>
       <div id="train-ace-block" hidden>
         <p class="muted small">Trains on the full tracks in your library using their captions — no prepare/tokenize needed.
-           LoKr is much faster than LoRA (minutes instead of hours) and captures style well; LoRA is the classic method.</p>
+           LoKr converges in far fewer epochs than LoRA, but per-epoch time scales with your library size — start small, stop early; checkpoints save every few epochs so progress is never lost.</p>
+        <p class="muted small">Training on <b id="train-ace-count">–</b> included tracks — exclude tracks in the Library (✕) to train on a subset. A stylistically consistent subset usually trains a more recognisable adapter than a mixed discography.</p>
         <div class="train-form">
           <label>Method
             <select id="train-ace-method">
@@ -137,9 +138,31 @@
             </select>
           </label>
           <label>Epochs <input id="train-ace-epochs" type="number" min="1" max="5000" value="50" title="One epoch = one pass over every track in the library, so big libraries need far fewer epochs than the ACE-Step docs' 500 (tuned for small demo sets). LoKr: start ~50; LoRA: ~10. Checkpoints save every few epochs, so you can stop early at any time without losing progress"></label>
-          <label>LR <input id="train-ace-lr" type="number" step="any" min="0" value="0.03" title="Learning rate — prefilled with the method default (LoKr 0.03, LoRA 0.0001) and updated when you switch method. Too high: mushy/divergent output; too low: barely any style change."></label>
+          <label>LR <input id="train-ace-lr" type="number" step="any" min="0" value="0.03" title="Learning rate — prefilled with the method default (LoKr 0.03, LoRA 0.0001) and updated when you switch method. Note: the engine warms the LR up over the first steps, then cosine-decays it to 1% of this value — a schedule picker isn't exposed by ACE-Step yet. Too high: mushy/divergent output; too low: barely any style change."></label>
           <label>Batch <input id="train-ace-batch" type="number" min="1" max="8" value="1"></label>
         </div>
+        <details id="train-ace-adv" class="advanced">
+          <summary>Advanced parameters <span class="muted small">— left blank/untouched = ACE-Step engine defaults</span></summary>
+          <div class="train-form" id="adv-lora-group" hidden>
+            <label>LoRA dropout <input id="adv-lora-dropout" type="number" step="0.05" min="0" max="1" placeholder="0.1 (engine)" title="Randomly zeroes this fraction of adapter activations during training — mild regularisation. Engine default 0.1"></label>
+            <label class="chk"><input id="adv-lora-fp8" type="checkbox"> FP8 training <span class="muted small">(when the runtime supports it)</span></label>
+          </div>
+          <div class="train-form" id="adv-lokr-group">
+            <label>Kronecker factor <input id="adv-lokr-factor" type="number" min="-1" max="8" step="1" placeholder="auto (-1)" title="-1 lets the algorithm choose automatically; set 1–8 to override"></label>
+            <label class="chk"><input id="adv-lokr-both" type="checkbox"> Decompose both matrices</label>
+            <label class="chk"><input id="adv-lokr-tucker" type="checkbox"> Tucker decomposition</label>
+            <label class="chk"><input id="adv-lokr-scalar" type="checkbox"> Scalar calibration</label>
+            <label class="chk"><input id="adv-lokr-dora" type="checkbox" checked> DoRA / weight-decomposed <span class="muted small">(engine default: on)</span></label>
+          </div>
+          <div class="train-form">
+            <label>Adapter dim (rank) <input id="adv-rank" type="number" min="1" max="256" step="1" placeholder="64 (engine)" title="LoRA rank / LoKr linear dimension — the adapter's capacity. Higher = more style capacity, more VRAM and slower"></label>
+            <label>Adapter alpha <input id="adv-alpha" type="number" min="1" max="512" step="1" placeholder="128 (engine)" title="Scaling factor applied to the adapter weights; typically 2× the dim"></label>
+            <label>Gradient accumulation <input id="adv-gacc" type="number" min="1" max="32" step="1" placeholder="4 (engine)" title="Optimiser steps accumulated before an update — effective batch = batch size × accumulation"></label>
+            <label>Seed <input id="adv-seed" type="number" min="0" step="1" placeholder="42 (engine)" title="Random seed — same seed + same data = reproducible run"></label>
+            <label>Save every N epochs <input id="adv-save" type="number" min="1" max="500" step="1" placeholder="auto" title="Blank = auto (every 5 epochs, or 10 for runs over 100 epochs)"></label>
+            <label class="chk"><input id="adv-gc" type="checkbox"> Gradient checkpointing <span class="muted small">(slower, but much lower VRAM)</span></label>
+          </div>
+        </details>
       </div>
       <div id="train-status" class="muted"></div>
       <pre id="train-log" hidden></pre>

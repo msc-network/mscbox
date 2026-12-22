@@ -132,8 +132,19 @@ def run_acestep_training(
     epochs: int = 500,
     lr: float | None = None,
     batch_size: int = 1,
-    rank: int = 64,
-    alpha: int = 128,
+    rank: int | None = None,          # adapter dim (None = engine default)
+    alpha: int | None = None,
+    dropout: float | None = None,     # LoRA only
+    use_fp8: bool | None = None,      # LoRA only
+    lokr_factor: int | None = None,   # LoKr only (-1 = auto)
+    lokr_decompose_both: bool | None = None,
+    lokr_use_tucker: bool | None = None,
+    lokr_use_scalar: bool | None = None,
+    lokr_weight_decompose: bool | None = None,   # LoKr only (DoRA)
+    gradient_accumulation: int | None = None,
+    seed: int | None = None,
+    gradient_checkpointing: bool | None = None,
+    save_every: int | None = None,    # None = auto (5, or 10 for long runs)
     engine_root: str | Path = "",
     progress: ProgressFn = lambda _: None,
     should_stop: Callable[[], bool] = lambda: False,
@@ -191,21 +202,48 @@ def run_acestep_training(
     lr = lr if lr else (0.03 if method == "lokr" else 1e-4)
     # checkpoint often enough that stopping at any point keeps progress —
     # the ACE-Step docs' own default is every 5 epochs
-    save_every = 5 if epochs <= 100 else 10
+    save_every = save_every if save_every else (5 if epochs <= 100 else 10)
+    # shared extras — only sent when set, so unset options keep the
+    # ACE-Step engine's own defaults (no hidden gatekeeping)
+    extras: dict = {"save_every_n_epochs": save_every}
+    if gradient_accumulation is not None:
+        extras["gradient_accumulation"] = gradient_accumulation
+    if seed is not None:
+        extras["training_seed"] = seed
+    if gradient_checkpointing is not None:
+        extras["gradient_checkpointing"] = gradient_checkpointing
     if method == "lokr":
         payload = {
             "tensor_dir": str(tensor_dir), "output_dir": str(train_out),
             "learning_rate": lr, "train_epochs": epochs,
-            "train_batch_size": batch_size, "save_every_n_epochs": save_every,
+            "train_batch_size": batch_size, **extras,
         }
+        if rank is not None:
+            payload["lokr_linear_dim"] = rank
+        if alpha is not None:
+            payload["lokr_linear_alpha"] = alpha
+        for key, val in (("lokr_factor", lokr_factor),
+                     ("lokr_decompose_both", lokr_decompose_both),
+                     ("lokr_use_tucker", lokr_use_tucker),
+                     ("lokr_use_scalar", lokr_use_scalar),
+                     ("lokr_weight_decompose", lokr_weight_decompose)):
+            if val is not None:
+                payload[key] = val
         acestep.training_start_lokr(port, payload)
     else:
         payload = {
             "tensor_dir": str(tensor_dir), "lora_output_dir": str(train_out),
-            "lora_rank": rank, "lora_alpha": alpha, "lora_dropout": 0.0,
             "learning_rate": lr, "train_epochs": epochs,
-            "train_batch_size": batch_size, "save_every_n_epochs": save_every,
+            "train_batch_size": batch_size, **extras,
         }
+        if rank is not None:
+            payload["lora_rank"] = rank
+        if alpha is not None:
+            payload["lora_alpha"] = alpha
+        if dropout is not None:
+            payload["lora_dropout"] = dropout
+        if use_fp8 is not None:
+            payload["use_fp8"] = use_fp8
         acestep.training_start_lora(port, payload)
     progress(f"training started ({method.upper()}, {epochs} epochs)…")
 
