@@ -129,12 +129,13 @@
       <div id="train-ace-block" hidden>
         <p class="muted small">Trains on the full tracks in your library using their captions — no prepare/tokenize needed.
            LoKr converges in far fewer epochs than LoRA, but per-epoch time scales with your library size — start small, stop early; checkpoints save every few epochs so progress is never lost.</p>
+        <p class="muted small">⚠️ <b>Expectations:</b> ACE-Step training is much slower than MusicGen clip-LoRA, and early testing found large mixed libraries (90+ tracks) yield only subtle results even after 10 epochs — smaller, stylistically consistent subsets (~10–30 tracks) show adapters far more clearly. MusicGen remains the default engine because it yields quicker, more audible results. See the Retraining Guide's ACE-Step section for details.</p>
         <p class="muted small">Training on <b id="train-ace-count">–</b> included tracks — exclude tracks in the Library (✕) to train on a subset. A stylistically consistent subset usually trains a more recognisable adapter than a mixed discography.</p>
         <div class="train-form">
           <label>Method
             <select id="train-ace-method">
-              <option value="lokr">LoKr (fast)</option>
-              <option value="lora">LoRA</option>
+              <option value="lokr">LoKr (fewer epochs, slower per-epoch)</option>
+              <option value="lora">LoRA (more epochs)</option>
             </select>
           </label>
           <label>Epochs <input id="train-ace-epochs" type="number" min="1" max="5000" value="50" title="One epoch = one pass over every track in the library, so big libraries need far fewer epochs than the ACE-Step docs' 500 (tuned for small demo sets). LoKr: start ~50; LoRA: ~10. Checkpoints save every few epochs, so you can stop early at any time without losing progress"></label>

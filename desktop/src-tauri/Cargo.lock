@@ -1643,7 +1643,7 @@ dependencies = [
 
 [[package]]
 name = "mscbox-desktop"
-version = "0.1.4"
+version = "0.1.5"
 dependencies = [
  "tauri",
  "tauri-build",

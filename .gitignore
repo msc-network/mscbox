@@ -13,6 +13,8 @@ models/
 # trained adapters are user data — only this README is repo content
 adapters/*
 !adapters/README.md
+# ACE-Step adapters are user data too
+acestep_adapters/
 data/*
 !data/*.example.json
 

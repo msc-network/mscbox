@@ -26,10 +26,17 @@ jobs:
         run: |
           tag="$GITHUB_REF_NAME"
           repo="$GITHUB_REPOSITORY"
+          ver="${tag#v}"
           if ! gh release view "$tag" -R "$repo" >/dev/null 2>&1; then
             gh release create "$tag" -R "$repo" \
-              --title "mscbox ${tag#v}" \
-              --notes "See [CHANGELOG.md](https://github.com/msc-network/mscbox/blob/main/CHANGELOG.md) for details. No prerequisites needed: on first start mscbox downloads its Python runtime and ML stack once, then runs fully offline. Later app updates refresh the environment automatically."
+              --title "mscbox $ver" \
+              --notes "**AI music generation built around your influence.**
+
+          mscbox generates music locally, in your style: caption your own recordings, train style adapters (LoRA) on your library, and generate — everything stays on your machine.
+
+          **New in $ver** — full details in the [CHANGELOG](https://github.com/msc-network/mscbox/blob/main/CHANGELOG.md).
+
+          No prerequisites needed: on first start mscbox downloads its Python runtime and ML stack once, then runs fully offline. Later app updates refresh the environment automatically. Models and your music never leave your machine unless you enable remote access."
           fi
 
   pypi:

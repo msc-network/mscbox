@@ -105,6 +105,41 @@ comparison tables later (and for the eventual docs webpage).
 3. Judge long-form behaviour around the 10–20 s mark — that's where small-model drift shows;
    if it's still bad at 30 s+, medium is worth a run.
 
+## ACE-Step training — findings & caveats
+
+ACE-Step 1.5 is a second training target in mscbox: instead of clip-based LoRA on MusicGen's
+tokenized clips, it trains LoRA/LoKr adapters directly on your **full tracks**, using their
+captions (no prepare/tokenize step). It works end to end — but set your expectations accordingly.
+
+**Findings from early testing (4090, 90-track library, 10 epochs):**
+
+- **It's slow.** One ACE-Step epoch is a full pass over every track in the library, and
+  preprocessing the whole library to tensors can take over an hour on its own. Expect runs
+  measured in hours, not the tens of minutes a MusicGen clip-LoRA run takes.
+- **Big mixed libraries barely move the needle.** Training on 90 stylistically-diverse tracks
+  for 10 epochs produced changes that were hard to hear. The adapter can't characterise a
+  whole discography at once — it averages it.
+- **Smaller, consistent subsets work far better.** A stylistically coherent 10–30 tracks show
+  a recognisable adapter much more clearly. Use the Library's per-track exclude (✕) to curate
+  the subset — that's the explicit subset selector.
+- **LoKr isn't "fast" in wall-clock terms.** It converges in fewer epochs than LoRA, but each
+  epoch is expensive; total runtime is still substantial.
+
+**Practical guidance if you want ACE-Step adapters:**
+
+1. Curate a subset of 10–30 tracks that share a sound (exclude the outliers).
+2. Prefer LoRA for small experiments (lower LR default, ~10 epochs); LoKr for deeper style
+   changes when you can leave it running overnight.
+3. A/B against the base model on identical prompts (the ↻ reuse button keeps seed/prompt fixed)
+   before judging an adapter — the difference is subtle at low adapter strength.
+4. Checkpoints save every few epochs, so stopping early never loses progress.
+
+**Disclaimer:** the ACE-Step integration in mscbox is relatively new, and ACE-Step itself is a
+young model — results vary a lot with your material, library consistency, and settings. It also
+requires its own engine install (~13 GB) and significant GPU memory. **MusicGen remains the
+default engine in mscbox because it yields quicker, more immediately audible results** — start
+there, and treat ACE-Step as the experiment it currently is.
+
 ## Troubleshooting quick list
 
 | Symptom | Likely cause | Fix |

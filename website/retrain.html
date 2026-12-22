@@ -49,6 +49,7 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
   <a href="#recommended-settings-for-a-serious-run">Recommended settings for a serious run</a>
   <a href="#watching-the-run">Watching the run</a>
   <a href="#evaluating-a-new-adapter">Evaluating a new adapter</a>
+  <a href="#ace-step-training-findings">ACE-Step training — findings &amp; caveats</a>
   <a href="#troubleshooting-quick-list">Troubleshooting quick list</a>
 </aside>
 
@@ -166,6 +167,25 @@ comparison tables later (and for the eventual docs webpage).</p>
 <li>Judge long-form behaviour around the 10–20 s mark — that's where small-model drift shows;
    if it's still bad at 30 s+, medium is worth a run.</li>
 </ol>
+</div>
+<h2 id="ace-step-training-findings">ACE-Step training — findings &amp; caveats</h2>
+<p class="docs-sub">ACE-Step 1.5 is a second training target in mscbox: LoRA/LoKr adapters trained directly on your <strong>full tracks</strong> using their captions (no prepare/tokenize step). It works end to end — but set your expectations accordingly.</p>
+<div class="endpoint">
+<h3>Findings from early testing (4090, 90-track library, 10 epochs)</h3>
+<ul>
+<li><strong>It's slow.</strong> One ACE-Step epoch is a full pass over every track in the library, and preprocessing the whole library to tensors can take over an hour on its own. Expect runs measured in hours, not the tens of minutes a MusicGen clip-LoRA run takes.</li>
+<li><strong>Big mixed libraries barely move the needle.</strong> Training on 90 stylistically-diverse tracks for 10 epochs produced changes that were hard to hear. The adapter can't characterise a whole discography at once — it averages it.</li>
+<li><strong>Smaller, consistent subsets work far better.</strong> A stylistically coherent 10–30 tracks show a recognisable adapter much more clearly. Use the Library's per-track exclude (✕) to curate the subset.</li>
+<li><strong>LoKr isn't "fast" in wall-clock terms.</strong> It converges in fewer epochs than LoRA, but each epoch is expensive; total runtime is still substantial.</li>
+</ul>
+<h3>Practical guidance if you want ACE-Step adapters</h3>
+<ol>
+<li>Curate a subset of 10–30 tracks that share a sound (exclude the outliers).</li>
+<li>Prefer LoRA for small experiments (lower LR default, ~10 epochs); LoKr for deeper style changes when you can leave it running overnight.</li>
+<li>A/B against the base model on identical prompts (the ↻ reuse button keeps seed/prompt fixed) before judging an adapter — the difference is subtle at low adapter strength.</li>
+<li>Checkpoints save every few epochs, so stopping early never loses progress.</li>
+</ol>
+<p><strong>Disclaimer:</strong> the ACE-Step integration in mscbox is relatively new, and ACE-Step itself is a young model — results vary a lot with your material, library consistency, and settings. It also requires its own engine install (~13 GB) and significant GPU memory. <strong>MusicGen remains the default engine in mscbox because it yields quicker, more immediately audible results</strong> — start there, and treat ACE-Step as the experiment it currently is.</p>
 </div>
 <h2 id="troubleshooting-quick-list">Troubleshooting quick list</h2>
 <div class="endpoint">
