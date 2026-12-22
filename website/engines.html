@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Generation Engines &mdash; mscbox</title>
+<meta name="description" content="MusicGen vs ACE-Step 1.5 in mscbox: base models, adapters, engine install, generation and training trade-offs — which engine to use and why.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script>
+if (/(\.)mscbox\.net$/.test(location.hostname)) {
+  location.replace('https://mscbox.com' + location.pathname + location.search + location.hash);
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <div class="wrap nav-inner">
+    <a class="brand" href="./">
+      <img src="assets/mscbox-icon-square.svg" alt="mscbox icon" style="height:30px">
+      <img src="assets/mscbox-dark.svg" alt="mscbox" style="height:22px">
+    </a>
+    <input type="checkbox" id="nav-toggle" class="nav-check" aria-label="Toggle navigation">
+    <label for="nav-toggle" class="burger"><span></span><span></span><span></span></label>
+    <div class="nav-links">
+      <a href="./#features">Features</a>
+      <a href="docs.html">Docs</a>
+      <a href="api.html">API</a>
+      <a href="https://github.com/msc-network/mscbox">GitHub</a>
+      <a class="btn btn-primary btn-sm" href="https://github.com/msc-network/mscbox/releases/latest">Download</a>
+    </div>
+  </div>
+</nav>
+
+<div class="wrap docs-layout">
+
+<aside class="toc">
+  <a href="install.html">Installation</a>
+  <a href="influence.html">Your Influence</a>
+  <a href="retrain.html">Retraining Guide</a>
+  <a href="engines.html" style="color:var(--teal-bright);font-weight:600">Engines</a>
+  <a href="docker.html">Docker</a>
+  <a href="api.html">API Reference</a>
+  <a href="docs.html" style="margin-top:2px">&laquo; All guides</a>
+  <div class="toc-title" style="margin-top:20px">Generation Engines</div>
+  <a href="#two-engines">Two engines, one library</a>
+  <a href="#musicgen-default">MusicGen (default)</a>
+  <a href="#ace-step-new">ACE-Step 1.5 <span class="badge-new">NEW</span></a>
+  <a href="#which-engine-should-i-use">Which engine should I use?</a>
+  <a href="#models-and-caption-engines">Models &amp; caption engines</a>
+</aside>
+
+<main>
+<p class="docs-sub"><a href="docs.html">&larr; All guides</a></p>
+<h2 class="docs-h2" id="top">Generation Engines</h2>
+<p class="docs-sub">mscbox supports two generation engines over the same library and adapter system. This guide explains what each one is, what it costs, and which to reach for.</p>
+<div class="endpoint">
+<p>Everything runs locally. Your library, captions, adapters and generations never leave
+your machine (unless you explicitly enable remote network access).</p>
+</div>
+
+<h2 id="two-engines">Two engines, one library</h2>
+<div class="endpoint">
+<table>
+<thead>
+<tr>
+<th></th>
+<th>MusicGen (default)</th>
+<th>ACE-Step 1.5 <span class="badge-new">NEW</span></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>What it is</td>
+<td>Meta's text-to-music model, fine-tuned with clip-based LoRA adapters</td>
+<td>A separate open text-to-music model with its own LoRA/LoKr training</td>
+</tr>
+<tr>
+<td>Install size</td>
+<td>~0.6&ndash;13 GB per base model (downloaded on demand)</td>
+<td>~13 GB engine + model checkpoints (Settings &rarr; Engines)</td>
+</tr>
+<tr>
+<td>Training</td>
+<td>Clip LoRA on tokenized ~30 s segments &mdash; tens of minutes per run</td>
+<td>LoRA/LoKr on full tracks &mdash; hours per run</td>
+</tr>
+<tr>
+<td>Strengths</td>
+<td>Fast, predictable, immediately audible style adapters; extend/chaining; the full prompt-helper workflow</td>
+<td>Fully local alternative engine; BPM/key hints; different musical character</td>
+</tr>
+<tr>
+<td>Status in mscbox</td>
+<td>Battle-tested &mdash; the default</td>
+<td>Young integration &mdash; experimental, results vary</td>
+</tr>
+</tbody>
+</table>
+</div>
+
+<h2 id="musicgen-default">MusicGen (default)</h2>
+<div class="endpoint">
+<p>MusicGen is mscbox's primary engine and where new users should start. You caption your
+library, run <strong>Prepare &amp; tokenize</strong>, and train clip-based LoRA adapters &mdash;
+the whole workflow is covered in the <a href="retrain.html">Retraining Guide</a>.</p>
+<h3>Base models</h3>
+<ul>
+<li><strong>musicgen-small</strong> (~0.6 GB) &mdash; fast generation &amp; training; the default. Good for iterating on prompts and captions.</li>
+<li><strong>musicgen-medium</strong> (~3.2 GB) &mdash; better long-form coherence; worth it when clips drift around the 10&ndash;20 s mark.</li>
+<li><strong>musicgen-large</strong> (~6.8 GB) and <strong>musicgen-stereo-large</strong> (~6.6 GB) &mdash; bigger, higher-quality generations; stereo-large produces true two-channel audio. All share the same tokenized clip cache.</li>
+</ul>
+<p>All sizes are selectable on the Train page and as the default in Settings, and they appear
+in the model manager with size/installed status.</p>
+</div>
+
+<h2 id="ace-step-new">ACE-Step 1.5 <span class="badge-new">NEW</span></h2>
+<div class="endpoint">
+<p>ACE-Step 1.5 is a second, fully-local generation engine. It runs in its own managed Python
+environment (so the two stacks never clash) as a hidden local API server that starts
+automatically on first use and stops with the app.</p>
+<h3>Installing it</h3>
+<p><strong>Settings &rarr; Engines</strong> handles everything: one-click install of the engine and
+default model checkpoints (~13 GB, with live download log), server start/stop, and choosing
+the engine folder (default: mscbox home / acestep).</p>
+<h3>Generating</h3>
+<ul>
+<li>Pick <strong>ACE-Step 1.5</strong> in the Generate page's Engine selector.</li>
+<li><strong>Inference steps</strong> control quality/speed &mdash; 8 is the Turbo-model sweet spot.</li>
+<li>Optional <strong>BPM</strong> and <strong>key</strong> hints steer the result.</li>
+<li>Your ACE-Step adapters appear in the adapter dropdown with a <strong>LoRA strength</strong> control to blend an adapter with the base model.</li>
+<li>Clips are labelled "ACE-Step" in Recent generations, and adapter-based gens show which adapter they used.</li>
+</ul>
+<h3>Training</h3>
+<p>The Train page's <em>Train engine</em> selector switches to ACE-Step: LoRA or LoKr adapters
+trained directly on your <strong>full tracks</strong> using their captions &mdash; no prepare/tokenize
+step. Every engine tuning knob is exposed (advanced parameters; blank = engine default), and
+the Library's per-track exclude (&#10005;) selects the training subset.</p>
+<p><strong>Honest expectations (from early testing):</strong> ACE-Step training is much slower than
+MusicGen clip-LoRA; large mixed libraries (90+ tracks) yield only subtle results, while small
+stylistically-consistent subsets (~10&ndash;30 tracks) show adapters far more clearly. Full
+findings and practical guidance are in the
+<a href="retrain.html#ace-step-training-findings">Retraining Guide's ACE-Step section</a>.</p>
+<p><strong>Disclaimer:</strong> the ACE-Step integration in mscbox is new, and ACE-Step itself is a
+young model &mdash; results vary a lot with your material, library consistency and settings.
+It requires its own engine install (~13 GB) and significant GPU memory.</p>
+</div>
+
+<h2 id="which-engine-should-i-use">Which engine should I use?</h2>
+<div class="endpoint">
+<ul>
+<li><strong>Starting out, or wanting quick results:</strong> MusicGen. Train a clip-LoRA adapter on your library and you'll hear the difference within an afternoon.</li>
+<li><strong>Curious / want a different musical character:</strong> install ACE-Step and generate with the base model first &mdash; judge its raw output before investing in training runs.</li>
+<li><strong>Want an ACE-Step adapter:</strong> curate a tight, stylistically consistent subset (10&ndash;30 tracks) via the Library's exclude, prefer LoRA for experiments, and A/B against the base model on identical prompts before judging.</li>
+</ul>
+<p>Both engines share your library, captions and adapter system &mdash; nothing locks you in.</p>
+</div>
+
+<h2 id="models-and-caption-engines">Models &amp; caption engines</h2>
+<div class="endpoint">
+<p>Related settings that apply across engines, all under <strong>Settings</strong>:</p>
+<ul>
+<li><strong>Model manager</strong> &mdash; every downloaded model with real on-disk size, installed status and one-click delete; plus a <em>Move models&hellip;</em> button to relocate them to another drive.</li>
+<li><strong>Discover models</strong> &mdash; search any text-to-audio model on Hugging Face and download it into your model folder.</li>
+<li><strong>Caption engine</strong> &mdash; the fast CLAP phrase-scorer (default) or MOSS-Audio 4B/8B, which writes free-form descriptive captions; MOSS output is mined into reusable tags (BPM, key, genre, mood, instruments) automatically.</li>
+</ul>
+</div>
+
+<div class="endpoint" style="margin-top:56px;display:flex;justify-content:space-between;gap:16px">
+<a href="retrain.html">&larr; Retraining Guide</a>
+<a href="docker.html" style="text-align:right">Docker &rarr;</a>
+</div>
+
+</main>
+</div>
+
+<footer>
+  <div class="wrap foot-inner">
+    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox &mdash; MIT &copy; Cromon Ltd</span>
+    <span>
+      <a href="https://github.com/msc-network/mscbox">GitHub</a> &middot;
+      <a href="terms.html">Terms</a> &middot;
+      <a href="./">Home</a>
+    </span>
+  </div>
+</footer>
+
+<script src="nav.js" defer></script>
+</body>
+</html>
