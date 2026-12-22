@@ -1043,6 +1043,14 @@ function renderHistory(items) {
     tdAdapter.className = "muted";
     tdAdapter.textContent = h.engine === "ace-step" ? "ACE-Step"
       : h.adapter || "base model";
+    if (h.engine === "ace-step" && h.adapter) {
+      // surface the LoRA/LoKr adapter used — base-model gens stay clean so
+      // the difference is visible at a glance
+      const adLine = document.createElement("div");
+      adLine.className = "seed-line";
+      adLine.textContent = `adapter: ${h.adapter}`;
+      tdAdapter.appendChild(adLine);
+    }
     if (h.seed != null) {
       const seedLine = document.createElement("div");
       seedLine.className = "seed-line";

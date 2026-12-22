@@ -36,6 +36,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Caption/tag clear semantics documented**: the retraining guide now explains that "Clear captions" intentionally keeps tags (captions are the training signal; tags are the prompt-writing toolbox that never reaches training)
 
 ### Fixed
+- **Recent generations now show which ACE-Step adapter was used** — adapter-based and base-model ACE-Step clips looked identical in the list; rows generated with a LoRA/LoKr adapter now display an `adapter: <name>` sub-line (the metadata was always recorded — this was purely a display gap)
 - **Collected ACE-Step adapters couldn't be loaded for generation** — the engine saves PEFT weights inside an `adapter/` subfolder of each checkpoint, so collected adapter directories kept the weights one level deeper than the server's loader expects (`adapter_config.json` at the top level). The collector now flattens the directory, and adapters collected before the fix self-heal on first use
 - **ACE-Step server start no longer dies on a busy port** — port 8001 is a popular development port (uvicorn's default, Docker containers, …); when something else holds it, the server now steps forward to the next free port and reports it, instead of exiting with "address already in use" and a generic error
 - **No more stacking ACE-Step servers on the GPU** — before launching a new ACE-Step server, mscbox now reuses an existing healthy one found on any nearby port, instead of piling another ~17 GB load on top after every restart
