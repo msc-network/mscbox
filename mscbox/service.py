@@ -69,6 +69,11 @@ class RevealRequest(BaseModel):
     path: str = Field(min_length=1)
 
 
+class CombineRequest(BaseModel):
+    sources: list[str] = Field(min_length=1, max_length=64)  # file names or absolute paths
+    crossfade_ms: int = Field(default=80, ge=0, le=1000)     # equal-power crossfade at each seam
+
+
 class TrainRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80, pattern=r"^[\w .-]+$")
     base_model: str = "small"
@@ -188,6 +193,7 @@ def create_app(manifest_path: str | Path | None = None,
                     "tags": t.get("tags") or [],
                     "caption": t.get("caption"),
                     "included": t.get("included", True),
+                    "path": t.get("path") or "",
                 }
                 for i, t in enumerate(m["tracks"])
             ],
@@ -1816,6 +1822,106 @@ def create_app(manifest_path: str | Path | None = None,
             raise HTTPException(404, "Stem split not found")
         shutil.rmtree(d, ignore_errors=True)
         return {"ok": True}
+
+    # ---- API: combine (stitch clips with crossfades) ------------------------------
+    def _run_combine(job_id: str, sources: list[str], crossfade_ms: int):
+        import soundfile as sf
+        import numpy as np
+        log: list[str] = []
+
+        def progress(msg: str):
+            log.append(msg)
+            with jobs_lock:
+                state["jobs"][job_id]["log"] = list(log[-15:])
+
+        def resolve(s: str) -> Path:
+            p = output_dir / Path(s).name
+            if p.exists():
+                return p
+            p2 = Path(s)
+            if p2.exists():
+                return p2
+            raise FileNotFoundError(f"file not found: {s}")
+
+        try:
+            with jobs_lock:
+                state["jobs"][job_id]["status"] = "combining"
+            segs = []
+            for s in sources:
+                p = resolve(s)
+                data, sr = sf.read(str(p), always_2d=True)
+                segs.append((p.name, data, sr))
+                progress(f"loaded {p.name} ({data.shape[0] / sr:.1f}s)")
+            # resample everything to the first clip's rate (linear — seams are
+            # crossfaded anyway, so phase-perfect resampling isn't needed)
+            target_sr = segs[0][2]
+            resampled = []
+            for name, data, sr in segs:
+                if sr != target_sr:
+                    n_out = int(round(len(data) * target_sr / sr))
+                    x_old = np.arange(len(data))
+                    x_new = np.linspace(0, len(data) - 1, n_out)
+                    data = np.stack(
+                        [np.interp(x_new, x_old, data[:, c]) for c in range(data.shape[1])],
+                        axis=1)
+                    progress(f"resampled {name} {sr}→{target_sr} Hz")
+                resampled.append((name, data.astype(np.float32)))
+            # equal-power crossfade joins
+            n_x = int(crossfade_ms / 1000 * target_sr)
+            out = resampled[0][1]
+            for i, (name, b) in enumerate(resampled[1:], start=2):
+                n = min(n_x, out.shape[0] // 2, b.shape[0] // 2)
+                if n <= 0:
+                    out = np.concatenate([out, b], axis=0)
+                else:
+                    t = np.linspace(0, np.pi / 2, n, dtype=np.float32)
+                    fade_out = np.cos(t)[:, None]
+                    fade_in = np.sin(t)[:, None]
+                    out = np.concatenate(
+                        [out[:-n], out[-n:] * fade_out + b[:n] * fade_in, b[n:]],
+                        axis=0)
+                progress(f"joined clip {i} with {crossfade_ms} ms crossfade")
+            name = f"combine-{time.strftime('%Y%m%d-%H%M%S')}.wav"
+            stem, k = Path(name).with_suffix(""), 2
+            while (output_dir / name).exists():
+                name = f"{stem}-{k}.wav"
+                k += 1
+            out_path = output_dir / name
+            sf.write(str(out_path), out, target_sr, subtype="PCM_16")
+            dur = round(float(out.shape[0]) / target_sr)
+            meta = {
+                "file_name": name, "prompt": f"Combined {len(resampled)} clips",
+                "combined": True,
+                "sources": [n for n, _ in resampled],
+                "crossfade_ms": crossfade_ms,
+                "duration_s": dur, "seed": None,
+                "elapsed_s": None, "created_at": time.time(),
+            }
+            try:
+                (output_dir / f"{out_path.stem}.json").write_text(
+                    json.dumps(meta, indent=2), encoding="utf-8")
+            except OSError:
+                pass
+            progress("done")
+            with jobs_lock:
+                state["jobs"][job_id].update(
+                    status="done", wav_url=f"/files/{name}", file_name=name,
+                    duration_s=dur, finished_at=time.time())
+        except Exception as e:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+
+    @app.post("/api/combine")
+    def start_combine(req: CombineRequest):
+        """Stitch clips into one wav with equal-power crossfades."""
+        job_id = uuid.uuid4().hex[:8]
+        with jobs_lock:
+            state["jobs"][job_id] = {"status": "queued", "kind": "combine",
+                                     "log": []}
+        threading.Thread(target=_run_combine,
+                         args=(job_id, req.sources, req.crossfade_ms),
+                         daemon=True).start()
+        return {"job_id": job_id}
 
     @app.get("/api/active-jobs")
     def active_jobs():

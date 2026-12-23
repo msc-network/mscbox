@@ -96,6 +96,13 @@ function renderTracks() {
     play.textContent = isPlaying(t.index) ? "⏸" : "▶";
     play.title = t.included ? "Preview track" : "Preview (removed)";
     play.addEventListener("click", () => togglePreview(t, play));
+    // ✂ split this library track into stems (opens the stems player)
+    const stemBtn = document.createElement("button");
+    stemBtn.className = "icon-btn stem-btn";
+    stemBtn.dataset.file = t.path || t.relpath;
+    stemBtn.textContent = "✂";
+    stemBtn.title = "Split this track into stems & open the stems player (vocals / drums / bass / other)";
+    stemBtn.addEventListener("click", () => splitLibraryTrack(t));
     const act = document.createElement("button");
     act.className = "icon-btn danger";
     if (t.included) {
@@ -107,7 +114,7 @@ function renderTracks() {
       act.title = "Restore to library";
       act.addEventListener("click", () => patchTrack(t.index, { included: true }, tr));
     }
-    tdAct.append(sparkle, clr, play, act);
+    tdAct.append(sparkle, clr, play, stemBtn, act);
 
     // title cell (+ prepared indicator)
     const tdTitle = document.createElement("td");
@@ -154,6 +161,33 @@ function renderTracks() {
   }
 
   $("#removed-count").textContent = String(removedCount);
+  refreshStemIcons();   // ✂ vs 🎚 depending on whether stems already exist
+}
+
+// split a library track (absolute path) into stems, then open the player
+async function splitLibraryTrack(t) {
+  const src = t.path || t.relpath;
+  const stemName = src.split(/[\\/]/).pop().replace(/\.wav$/i, "");
+  try {
+    const entry = (await fetchStemsList()).find((e) => e.name === stemName);
+    if (entry) { renderStemsModal(entry); return; }
+    jobStatus(`splitting “${(t.title || stemName).slice(0, 40)}” into stems…`);
+    const settings = {
+      model: localStorage.getItem(STEM_MODEL_KEY) || "htdemucs",
+      overlap: parseFloat(localStorage.getItem(STEM_OVERLAP_KEY) ?? "0.5"),
+    };
+    await runStemSplitJob(src, settings, jobStatus);
+    const fresh = (await fetchStemsList()).find((e) => e.name === stemName);
+    refreshStemIcons();
+    if (fresh) {
+      jobStatus(`✓ stems saved: ${fresh.stems.map((s) => s.name).join(", ")} — data/stems/${stemName}/`);
+      renderStemsModal(fresh);
+    } else {
+      jobStatus("✓ stems saved — but they didn't appear in the list");
+    }
+  } catch (e) {
+    jobStatus(`stem split failed: ${e.message}`);
+  }
 }
 
 // Tags mined from captions — displayed as small chips under each track's
@@ -982,7 +1016,16 @@ async function loadHistory() {
       // session entries win — they carry live elapsed/job ids
       byFile.set(key, { ...(byFile.get(h.file_name) || {}), ...h, finished_at: h.finished_at });
     }
-    renderHistory([...byFile.values()].sort((a, b) => (b.finished_at || 0) - (a.finished_at || 0)));
+    const items = [...byFile.values()].sort((a, b) => (b.finished_at || 0) - (a.finished_at || 0));
+    // prune tray entries whose clip was deleted from disk
+    const onDisk = new Set(items.map((g) => g.file_name));
+    const before = combineTray.length;
+    combineTray = combineTray.filter((c) => onDisk.has(c.file_name));
+    if (combineTray.length !== before) {
+      localStorage.setItem(COMBINE_TRAY_KEY, JSON.stringify(combineTray));
+      renderCombineTray();
+    }
+    renderHistory(items);
   } catch { /* leave as-is */ }
 }
 
@@ -1178,13 +1221,14 @@ $("#stems-modal-delete").addEventListener("click", async () => {
   refreshStemIcons();
 });
 
-// update the ✂/🎚 icon on every history row based on which clips have stems
+// update the ✂/🎚 icon on every stem button (history + library rows) based
+// on which clips already have stems on disk
 async function refreshStemIcons() {
   let names = new Set();
   try { names = new Set((await fetchStemsList()).map((e) => e.name)); }
   catch { return; }
-  for (const b of document.querySelectorAll("#history-body .stem-btn")) {
-    const stemName = (b.dataset.file || "").replace(/\.wav$/i, "");
+  for (const b of document.querySelectorAll(".stem-btn")) {
+    const stemName = (b.dataset.file || "").split(/[\\/]/).pop().replace(/\.wav$/i, "");
     const has = stemName && names.has(stemName);
     b.textContent = has ? "🎚" : "✂";
     b.title = has
@@ -1193,9 +1237,10 @@ async function refreshStemIcons() {
   }
 }
 
-// run a stem-split job and poll it; mirrors the last log line to the status bar
-function runStemSplitJob(source, settings) {
-  const status = $("#gen-status");
+// run a stem-split job and poll it; mirrors the last log line through `say`
+// (defaults to the generate page's status line)
+function runStemSplitJob(source, settings, say) {
+  const setMsg = say || ((m) => { $("#gen-status").textContent = m; });
   return fetch("/api/stems", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -1213,12 +1258,131 @@ function runStemSplitJob(source, settings) {
           clearInterval(timer); reject(new Error(j.error));
         } else {
           const last = (j.log || []).pop();
-          if (last) status.textContent = `splitting… ${last}`;
+          if (last) setMsg(`splitting… ${last}`);
         }
       }, 1500);
     });
   });
 }
+
+// ---------- combine tray ----------------------------------------------------
+// Clips added here are stitched into one wav, in order, with an equal-power
+// crossfade at each seam. The tray persists across refreshes (localStorage).
+const COMBINE_TRAY_KEY = "mscbox-combine-tray";
+let combineTray = [];
+try { combineTray = JSON.parse(localStorage.getItem(COMBINE_TRAY_KEY) || "[]"); }
+catch { combineTray = []; }
+
+function saveCombineTray() {
+  localStorage.setItem(COMBINE_TRAY_KEY, JSON.stringify(combineTray));
+  renderCombineTray();
+}
+
+function renderCombineTray() {
+  const tray = $("#combine-tray");
+  tray.hidden = combineTray.length === 0;
+  const box = $("#combine-items");
+  box.innerHTML = "";
+  combineTray.forEach((c, i) => {
+    const chip = document.createElement("span");
+    chip.className = "chip tray-chip";
+    chip.title = c.file_name;
+    const lbl = document.createElement("span");
+    lbl.textContent = `${i + 1}. ${c.label}`;
+    chip.appendChild(lbl);
+    const mk = (txt, title, fn) => {
+      const b = document.createElement("button");
+      b.className = "icon-btn";
+      b.textContent = txt;
+      b.title = title;
+      b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
+      return b;
+    };
+    chip.appendChild(mk("◀", "Move earlier", () => moveTrayItem(i, -1)));
+    chip.appendChild(mk("▶", "Move later", () => moveTrayItem(i, 1)));
+    chip.appendChild(mk("✕", "Remove from tray", () => removeTrayItem(i)));
+    box.appendChild(chip);
+  });
+  markTrayButtons();
+}
+
+function markTrayButtons() {
+  const inTray = new Set(combineTray.map((c) => c.file_name));
+  for (const b of document.querySelectorAll("#history-body .tray-add")) {
+    b.style.color = inTray.has(b.dataset.file) ? "var(--accent)" : "";
+  }
+}
+
+function moveTrayItem(i, d) {
+  const j = i + d;
+  if (j < 0 || j >= combineTray.length) return;
+  [combineTray[i], combineTray[j]] = [combineTray[j], combineTray[i]];
+  saveCombineTray();
+}
+
+function removeTrayItem(i) {
+  combineTray.splice(i, 1);
+  saveCombineTray();
+}
+
+function toggleTrayClip(h) {
+  const i = combineTray.findIndex((c) => c.file_name === h.file_name);
+  if (i >= 0) { combineTray.splice(i, 1); saveCombineTray(); return; }
+  combineTray.push({
+    file_name: h.file_name,
+    label: (h.prompt || h.file_name || "clip").replace(/\.wav$/i, "").slice(0, 40),
+  });
+  saveCombineTray();
+  $("#gen-status").textContent =
+    `added to combine tray (${combineTray.length}) — 🧩 again on a clip removes it`;
+}
+
+$("#btn-combine-clear").addEventListener("click", () => {
+  combineTray = [];
+  saveCombineTray();
+});
+
+$("#btn-combine").addEventListener("click", async () => {
+  const status = $("#gen-status");
+  if (combineTray.length < 2) {
+    status.textContent = "add at least two clips to the combine tray first";
+    return;
+  }
+  const xf = Math.max(0, Math.min(1000, parseInt($("#combine-xfade").value, 10) || 0));
+  status.textContent = `combining ${combineTray.length} clips…`;
+  try {
+    const res = await fetch("/api/combine", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sources: combineTray.map((c) => c.file_name),
+        crossfade_ms: xf,
+      }),
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    const { job_id } = await res.json();
+    await new Promise((resolve, reject) => {
+      const timer = setInterval(async () => {
+        let j;
+        try { j = await (await fetch(`/api/jobs/${job_id}`)).json(); }
+        catch { return; }
+        if (j.status === "done") { clearInterval(timer); resolve(j); }
+        else if (j.status === "error") {
+          clearInterval(timer); reject(new Error(j.error));
+        } else {
+          const last = (j.log || []).pop();
+          if (last) status.textContent = `combining… ${last}`;
+        }
+      }, 1200);
+    });
+    status.textContent = "✓ combined — see it in Recent generations";
+    combineTray = [];
+    saveCombineTray();
+    loadHistory();
+  } catch (e) {
+    status.textContent = `combine failed: ${e.message}`;
+  }
+});
 
 // ✂ on a generation: open the stems player if already split, otherwise
 // split (job with live progress) and open the player when it lands
@@ -1308,6 +1472,15 @@ function renderHistory(items) {
     stemBtn.addEventListener("click", () => splitStems(h));
     tdPlay.appendChild(stemBtn);
 
+    // 🧩 add/remove this clip in the combine tray (stitched with crossfades)
+    const trayBtn = document.createElement("button");
+    trayBtn.className = "icon-btn tray-add";
+    trayBtn.dataset.file = h.file_name || "";
+    trayBtn.textContent = "🧩";
+    trayBtn.title = "Add to the combine tray — stitch clips together into one wav (click again to remove)";
+    trayBtn.addEventListener("click", () => toggleTrayClip(h));
+    tdPlay.appendChild(trayBtn);
+
     const tdPrompt = document.createElement("td");
     tdPrompt.className = "title";
     // older renders on disk have no prompt metadata — show the filename instead
@@ -1360,6 +1533,7 @@ function renderHistory(items) {
     body.appendChild(tr);
   }
   refreshStemIcons();   // ✂ vs 🎚 depending on whether stems already exist
+  markTrayButtons();    // accent 🧩 on clips already in the combine tray
 }
 
 // ---------- training + adapter library ------------------------------------------
@@ -2338,5 +2512,6 @@ $("#train-base").addEventListener("input", () => {
 loadLibrary();
 loadAdapters();
 buildPromptChips();
+renderCombineTray();   // restore any clips left in the combine tray
 reattachJobs(); // pick up any job still running after a refresh
 loadSettings().then(() => showTab(tabFromHash() || "library"));

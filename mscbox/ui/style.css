@@ -448,3 +448,26 @@ button.danger:hover { border-color: #f7768e; color: #f7768e; }
 }
 #stems-settings select:focus { border-color: var(--accent); outline: none; }
 #stems-settings input[type="range"] { margin-top: 6px; }
+
+/* combine tray */
+.combine-tray {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 8px 10px; margin: 6px 0 10px;
+  border: 1px dashed var(--accent); border-radius: 8px;
+  background: rgba(0, 148, 170, .06);
+}
+.combine-tray[hidden] { display: none; }
+.tray-label { font-size: 12px; color: var(--muted); }
+#combine-items { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
+.tray-chip { display: inline-flex; align-items: center; gap: 2px; cursor: default; }
+.tray-chip .icon-btn { padding: 0 4px; font-size: 11px; }
+.tray-xfade { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.tray-xfade input {
+  width: 64px; background: var(--bg); border: 1px solid var(--border);
+  color: var(--text); border-radius: 6px; padding: 3px 6px; font-size: 12px;
+}
+#btn-combine {
+  background: var(--accent); border: 1px solid var(--accent); color: #10131a;
+  font-weight: 600; padding: 5px 12px; border-radius: 6px; cursor: pointer; font-size: 12.5px;
+}
+#btn-combine:hover { filter: brightness(1.1); }

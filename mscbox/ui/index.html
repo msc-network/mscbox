@@ -262,6 +262,15 @@
     </div>
     <div class="adapter-panel">
       <h2>Recent generations</h2>
+      <div id="combine-tray" class="combine-tray" hidden>
+        <span class="tray-label">🧩 Combine tray — clips are stitched in this order</span>
+        <div id="combine-items"></div>
+        <label class="tray-xfade" title="Equal-power crossfade at each seam — 0 means a hard cut">crossfade
+          <input id="combine-xfade" type="number" min="0" max="1000" step="10" value="80"> ms
+        </label>
+        <button id="btn-combine" type="button" title="Stitch the tray clips into one wav">🧵 Combine</button>
+        <button id="btn-combine-clear" type="button" class="subtle" title="Empty the tray">✕ clear</button>
+      </div>
       <table id="history-table">
         <thead><tr><th class="col-inc"></th><th>Prompt</th><th>Adapter</th><th class="col-dur">Dur</th><th></th></tr></thead>
         <tbody id="history-body"></tbody>
