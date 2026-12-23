@@ -55,4 +55,4 @@ packages = ["mscbox"]
 version = { attr = "mscbox.__version__" }
 
 [tool.setuptools.package-data]
-mscbox = ["ui/*"]
+mscbox = ["ui/*", "ui/vendor/*"]

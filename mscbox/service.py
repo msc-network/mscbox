@@ -61,7 +61,8 @@ class GenerateRequest(BaseModel):
 
 class StemsRequest(BaseModel):
     source: str = Field(min_length=1)   # generated file name or absolute path
-    model: Literal["htdemucs", "htdemucs_6s", "htdemucs_ft"] = "htdemucs"
+    model: Literal["htdemucs", "htdemucs_6s", "htdemucs_ft", "mdx_extra_q"] = "htdemucs"
+    overlap: float = Field(default=0.5, ge=0.0, le=0.9)  # segment crossfade fraction
 
 
 class RevealRequest(BaseModel):
@@ -1690,7 +1691,7 @@ def create_app(manifest_path: str | Path | None = None,
         return {"ok": True, "removed": removed}
 
     # ---- API: stem separation (demucs) ------------------------------------------
-    def _run_stems(job_id: str, source: str, model: str):
+    def _run_stems(job_id: str, source: str, model: str, overlap: float):
         from .stems import split_stems
         log: list[str] = []
 
@@ -1712,7 +1713,8 @@ def create_app(manifest_path: str | Path | None = None,
             if not src.exists():
                 raise FileNotFoundError(f"file not found: {source}")
             out_dir = paths.stems_dir() / src.stem
-            result = split_stems(src, out_dir, model=model, progress=progress)
+            result = split_stems(src, out_dir, model=model, overlap=overlap,
+                                 progress=progress)
             sidecar = {
                 "source": str(src), "model": result["model"],
                 "stems": result["stems"], "sample_rate": result["sample_rate"],
@@ -1800,9 +1802,20 @@ def create_app(manifest_path: str | Path | None = None,
         with jobs_lock:
             state["jobs"][job_id] = {"status": "queued", "kind": "stems",
                                      "log": []}
-        threading.Thread(target=_run_stems, args=(job_id, req.source, req.model),
+        threading.Thread(target=_run_stems,
+                         args=(job_id, req.source, req.model, req.overlap),
                          daemon=True).start()
         return {"job_id": job_id}
+
+    @app.delete("/api/stems/{name}")
+    def delete_stems(name: str):
+        """Delete a stem split (the whole data/stems/<name> folder)."""
+        import shutil
+        d = paths.stems_dir() / Path(name).name
+        if not d.exists():
+            raise HTTPException(404, "Stem split not found")
+        shutil.rmtree(d, ignore_errors=True)
+        return {"ok": True}
 
     @app.get("/api/active-jobs")
     def active_jobs():

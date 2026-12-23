@@ -10,8 +10,17 @@ from pathlib import Path
 from typing import Callable
 
 # demucs pretrained model names we expose. "htdemucs" = 4 stems (default);
-# "htdemucs_6s" adds guitar + piano; "htdemucs_ft" is the fine-tuned variant.
-SPLIT_MODELS = ("htdemucs", "htdemucs_6s", "htdemucs_ft")
+# "htdemucs_6s" adds guitar + piano; "htdemucs_ft" is the fine-tuned variant;
+# "mdx_extra_q" is the best demucs-shipped 2-stem vocal model (vocals/none).
+SPLIT_MODELS = ("htdemucs", "htdemucs_6s", "htdemucs_ft", "mdx_extra_q")
+
+# human-readable info for the UI (stem counts etc.)
+MODEL_INFO = {
+    "htdemucs": "4 stems — drums, bass, other, vocals (default)",
+    "htdemucs_6s": "6 stems — adds guitar and piano",
+    "htdemucs_ft": "4 stems, fine-tuned variant of htdemucs",
+    "mdx_extra_q": "2 stems — vocals / no vocals (best demucs vocal model)",
+}
 
 
 def demucs_available() -> bool:
@@ -26,14 +35,18 @@ def split_stems(
     src: Path,
     out_dir: Path,
     model: str = "htdemucs",
+    overlap: float = 0.5,
     progress: Callable[[str], None] | None = None,
 ) -> dict:
     """Separate ``src`` into stems written to ``out_dir/<stem>.wav``.
 
-    Returns {"stems": [...], "out_dir": str, "model": str, "sample_rate": int}.
+    ``overlap`` is the fraction of crossfaded overlap between segments
+    (0–0.9; higher = smoother seams, slower). Returns
+    {"stems": [...], "out_dir": str, "model": str, "sample_rate": int}.
     """
     if model not in SPLIT_MODELS:
         model = "htdemucs"
+    overlap = max(0.0, min(0.9, float(overlap)))
     if not src.exists():
         raise FileNotFoundError(f"source audio not found: {src}")
 
@@ -73,7 +86,7 @@ def split_stems(
     log("separating stems…")
     with torch.no_grad():
         sources = apply_model(
-            net, wav_n[None], device=device, split=True, overlap=0.5,
+            net, wav_n[None], device=device, split=True, overlap=overlap,
             callback=cb,
         )[0]
     sources = sources * ref.std() + ref.mean()

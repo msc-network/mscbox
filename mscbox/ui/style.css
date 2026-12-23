@@ -426,3 +426,13 @@ button.danger:hover { border-color: #f7768e; color: #f7768e; }
 .stem-row .stem-name { flex: 1; font-size: 13.5px; text-transform: capitalize; }
 .stem-dl { text-decoration: none; color: var(--muted); }
 .stem-dl:hover { color: var(--accent); }
+
+/* stems waveform player */
+.stem-player { padding: 0 16px 8px; }
+#stems-waveform {
+  border: 1px solid var(--border); border-radius: 6px;
+  background: var(--bg); overflow: hidden;
+}
+.stem-transport { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+.stem-row.active { background: rgba(0, 148, 170, .14); border-radius: 6px; }
+#stems-msg { flex: 1; text-align: left; }

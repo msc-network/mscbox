@@ -987,8 +987,11 @@ async function loadHistory() {
 }
 
 // ---- stems: split + modal viewer -----------------------------------------
-let stemsAudio = null;
-let stemsEntryDir = "";
+const STEM_MODEL_KEY = "mscbox-stem-model";
+const STEM_OVERLAP_KEY = "mscbox-stem-overlap";
+let stemsWs = null;          // wavesurfer instance for the currently loaded stem
+let stemsEntry = null;       // stems entry currently shown in the modal
+let stemsEntryDir = "";      // on-disk folder of the current entry
 
 async function fetchStemsList() {
   const res = await fetch("/api/stems");
@@ -996,50 +999,85 @@ async function fetchStemsList() {
   return (await res.json()).stems || [];
 }
 
-function stopStemsAudio() {
-  if (stemsAudio) { stemsAudio.pause(); stemsAudio = null; }
-  for (const b of document.querySelectorAll("#stems-modal-body .stem-play"))
-    b.textContent = "▶";
+function fmtTime(s) {
+  s = Math.max(0, Math.round(s || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function closeStemsModal() {
-  stopStemsAudio();
-  $("#stems-modal").hidden = true;
+function stemsSettings() {
+  return {
+    model: $("#stem-model").value || "htdemucs",
+    overlap: parseFloat($("#stem-overlap").value),
+  };
+}
+
+function stemsMsg(text) { $("#stems-msg").textContent = text || ""; }
+
+function destroyStemsPlayer() {
+  if (stemsWs) { try { stemsWs.destroy(); } catch { /* already gone */ } stemsWs = null; }
+  const box = $("#stems-waveform");
+  if (box) box.innerHTML = "";
+  const p = $("#stems-play");
+  if (p) p.textContent = "▶";
+  const t = $("#stems-time");
+  if (t) t.textContent = "0:00 / 0:00";
+}
+
+function loadStemIntoPlayer(stem, autoplay) {
+  destroyStemsPlayer();
+  // canvas can't resolve CSS variables — colours must be literals
+  stemsWs = WaveSurfer.create({
+    container: $("#stems-waveform"),
+    url: stem.url,
+    height: 72,
+    waveColor: "#5a6b7d",
+    progressColor: "#0094aa",
+    cursorColor: "#e8eef4",
+    cursorWidth: 1,
+    barWidth: 2, barGap: 1, barRadius: 2,
+    interact: true,            // click/drag the waveform to scrub
+  });
+  stemsWs.on("ready", (dur) => {
+    $("#stems-time").textContent = `0:00 / ${fmtTime(dur)}`;
+    if (autoplay) stemsWs.play().catch(() => {});
+  });
+  stemsWs.on("timeupdate", (t) => {
+    $("#stems-time").textContent = `${fmtTime(t)} / ${fmtTime(stemsWs.getDuration())}`;
+  });
+  stemsWs.on("play", () => { $("#stems-play").textContent = "⏸"; });
+  stemsWs.on("pause", () => { $("#stems-play").textContent = "▶"; });
+  stemsWs.on("finish", () => { $("#stems-play").textContent = "▶"; });
 }
 
 function renderStemsModal(entry) {
+  stemsEntry = entry;
   stemsEntryDir = entry.path || "";
   const base = String(entry.source || entry.name).split(/[\\/]/).pop()
     .replace(/\.wav$/i, "");
   $("#stems-modal-title").textContent = `Stems — ${base.slice(0, 46)}`;
   $("#stems-modal-sub").textContent =
     `separated with ${entry.model} · ${entry.stems.length} stems · data/stems/${entry.name}/`;
+  // restore saved separation settings into the controls
+  const savedModel = localStorage.getItem(STEM_MODEL_KEY);
+  if (savedModel) $("#stem-model").value = savedModel;
+  const savedOverlap = parseFloat(localStorage.getItem(STEM_OVERLAP_KEY));
+  if (!Number.isNaN(savedOverlap)) {
+    $("#stem-overlap").value = savedOverlap;
+    $("#stem-overlap-label").textContent = `(+${savedOverlap.toFixed(2)})`;
+  }
+  stemsMsg("");
+  destroyStemsPlayer();
   const body = $("#stems-modal-body");
   body.innerHTML = "";
-  stopStemsAudio();
+  const rows = [];
   for (const s of entry.stems) {
     const row = document.createElement("div");
     row.className = "stem-row";
-    const play = document.createElement("button");
-    play.className = "icon-btn stem-play";
-    play.textContent = "▶";
-    play.title = `Play ${s.name}`;
-    play.addEventListener("click", () => {
-      // reset every button, then toggle: pause/resume the current stem,
-      // or start this one (no double-click-to-stop jank)
-      for (const b of document.querySelectorAll("#stems-modal-body .stem-play"))
-        b.textContent = "▶";
-      if (stemsAudio && stemsAudio.dataset.url === s.url) {
-        if (stemsAudio.paused) { stemsAudio.play(); play.textContent = "⏸"; }
-        return;
-      }
-      if (stemsAudio) stemsAudio.pause();
-      stemsAudio = new Audio(s.url);
-      stemsAudio.dataset.url = s.url;
-      stemsAudio.onended = () => { play.textContent = "▶"; };
-      stemsAudio.play().catch(() => {});
-      play.textContent = "⏸";
-    });
+    const pick = document.createElement("button");
+    pick.className = "icon-btn";
+    pick.textContent = "▶";
+    pick.title = `Load & play ${s.name}`;
+    pick.addEventListener("click", (e) => { e.stopPropagation(); selectStem(row); });
     const name = document.createElement("span");
     name.className = "stem-name";
     name.textContent = s.name;
@@ -1049,10 +1087,29 @@ function renderStemsModal(entry) {
     dl.href = s.url;
     dl.download = `${entry.name}_${s.name}.wav`;
     dl.title = "Download this stem";
-    row.append(play, name, dl);
+    row.append(pick, name, dl);
+    row.addEventListener("click", (e) => {
+      if (e.target.closest(".stem-dl")) return;   // let the download link work
+      selectStem(row);
+    });
     body.appendChild(row);
+    rows.push(row);
+  }
+  function selectStem(row) {
+    for (const r of rows) r.classList.remove("active");
+    row.classList.add("active");
+    loadStemIntoPlayer(entry.stems[rows.indexOf(row)], true);
+  }
+  if (rows.length) {
+    rows[0].classList.add("active");
+    loadStemIntoPlayer(entry.stems[0], false);   // preload the first stem
   }
   $("#stems-modal").hidden = false;
+}
+
+function closeStemsModal() {
+  destroyStemsPlayer();
+  $("#stems-modal").hidden = true;
 }
 
 $("#stems-modal-close").addEventListener("click", closeStemsModal);
@@ -1071,29 +1128,82 @@ $("#stems-modal-open").addEventListener("click", async () => {
       body: JSON.stringify({ path: stemsEntryDir }),
     });
     if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    stemsMsg("opened in your file manager (on the mscbox host)");
   } catch (e) {
-    $("#gen-status").textContent = `could not open folder: ${e.message}`;
+    stemsMsg(`could not open folder: ${e.message} — on remote setups this opens on the mscbox host`);
   }
 });
-
-// ✂ on a generation: open the stems viewer if already split, otherwise
-// split (job with live progress) and open the viewer when it lands
-async function splitStems(h) {
-  const status = $("#gen-status");
-  const label = (h.prompt || h.file_name || "clip").slice(0, 50);
-  const stemName = (h.file_name || "").replace(/\.wav$/i, "");
+$("#stems-play").addEventListener("click", () => {
+  if (stemsWs) stemsWs.playPause();
+});
+$("#stem-model").addEventListener("change", (e) => {
+  localStorage.setItem(STEM_MODEL_KEY, e.target.value);
+});
+$("#stem-overlap").addEventListener("input", (e) => {
+  const v = parseFloat(e.target.value);
+  $("#stem-overlap-label").textContent = `(+${v.toFixed(2)})`;
+  localStorage.setItem(STEM_OVERLAP_KEY, String(v));
+});
+$("#stems-modal-copy").addEventListener("click", () => {
+  if (!stemsEntryDir) return;
+  navigator.clipboard.writeText(stemsEntryDir)
+    .then(() => stemsMsg("folder path copied to clipboard"))
+    .catch(() => stemsMsg(`folder: ${stemsEntryDir}`));
+});
+$("#stems-modal-resplit").addEventListener("click", async () => {
+  if (!stemsEntry) return;
+  const settings = stemsSettings();
+  stemsMsg("re-splitting…");
   try {
-    let entry = (await fetchStemsList()).find((e) => e.name === stemName);
-    if (entry) { renderStemsModal(entry); return; }
-    status.textContent = `splitting “${label}” into stems…`;
-    const res = await fetch("/api/stems", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ source: h.file_name, model: "htdemucs" }),
-    });
+    await runStemSplitJob(stemsEntry.source || stemsEntry.name + ".wav", settings);
+    const fresh = (await fetchStemsList()).find((e) => e.name === stemsEntry.name);
+    if (fresh) renderStemsModal(fresh);
+    refreshStemIcons();
+    stemsMsg("✓ re-split done");
+  } catch (e) {
+    stemsMsg(`re-split failed: ${e.message}`);
+  }
+});
+$("#stems-modal-delete").addEventListener("click", async () => {
+  if (!stemsEntry) return;
+  if (!confirm(`Delete the stems for “${stemsEntry.name}”?\nThe wav files in data/stems/${stemsEntry.name}/ will be removed.`)) return;
+  try {
+    const res = await fetch(`/api/stems/${encodeURIComponent(stemsEntry.name)}`, { method: "DELETE" });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    $("#gen-status").textContent = `deleted stems: ${stemsEntry.name}`;
+  } catch (e) {
+    stemsMsg(`delete failed: ${e.message}`);
+  }
+  closeStemsModal();
+  refreshStemIcons();
+});
+
+// update the ✂/🎚 icon on every history row based on which clips have stems
+async function refreshStemIcons() {
+  let names = new Set();
+  try { names = new Set((await fetchStemsList()).map((e) => e.name)); }
+  catch { return; }
+  for (const b of document.querySelectorAll("#history-body .stem-btn")) {
+    const stemName = (b.dataset.file || "").replace(/\.wav$/i, "");
+    const has = stemName && names.has(stemName);
+    b.textContent = has ? "🎚" : "✂";
+    b.title = has
+      ? "Stems ready — open the stems player"
+      : "Split into stems & open the stems player (vocals / drums / bass / other)";
+  }
+}
+
+// run a stem-split job and poll it; mirrors the last log line to the status bar
+function runStemSplitJob(source, settings) {
+  const status = $("#gen-status");
+  return fetch("/api/stems", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ source, model: settings.model, overlap: settings.overlap }),
+  }).then(async (res) => {
     if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
     const { job_id } = await res.json();
-    await new Promise((resolve, reject) => {
+    return new Promise((resolve, reject) => {
       const timer = setInterval(async () => {
         let j;
         try { j = await (await fetch(`/api/jobs/${job_id}`)).json(); }
@@ -1103,15 +1213,33 @@ async function splitStems(h) {
           clearInterval(timer); reject(new Error(j.error));
         } else {
           const last = (j.log || []).pop();
-          if (last) status.textContent = `splitting “${label}”… ${last}`;
+          if (last) status.textContent = `splitting… ${last}`;
         }
       }, 1500);
     });
-    entry = (await fetchStemsList()).find((e) => e.name === stemName);
-    if (entry) {
+  });
+}
+
+// ✂ on a generation: open the stems player if already split, otherwise
+// split (job with live progress) and open the player when it lands
+async function splitStems(h) {
+  const status = $("#gen-status");
+  const stemName = (h.file_name || "").replace(/\.wav$/i, "");
+  try {
+    const entry = (await fetchStemsList()).find((e) => e.name === stemName);
+    if (entry) { renderStemsModal(entry); return; }
+    status.textContent = `splitting “${(h.prompt || h.file_name || "clip").slice(0, 50)}” into stems…`;
+    const settings = {
+      model: localStorage.getItem(STEM_MODEL_KEY) || "htdemucs",
+      overlap: parseFloat(localStorage.getItem(STEM_OVERLAP_KEY) ?? "0.5"),
+    };
+    await runStemSplitJob(h.file_name, settings);
+    const fresh = (await fetchStemsList()).find((e) => e.name === stemName);
+    refreshStemIcons();
+    if (fresh) {
       status.textContent =
-        `✓ stems saved: ${entry.stems.map((s) => s.name).join(", ")} — data/stems/${stemName}/`;
-      renderStemsModal(entry);
+        `✓ stems saved: ${fresh.stems.map((s) => s.name).join(", ")} — data/stems/${stemName}/`;
+      renderStemsModal(fresh);
     } else {
       status.textContent = "✓ stems saved — but they didn't appear in the list";
     }
@@ -1173,7 +1301,8 @@ function renderHistory(items) {
       tdPlay.appendChild(reuse);
     }
     const stemBtn = document.createElement("button");
-    stemBtn.className = "icon-btn";
+    stemBtn.className = "icon-btn stem-btn";
+    stemBtn.dataset.file = h.file_name || "";
     stemBtn.textContent = "✂";
     stemBtn.title = "Split into stems & open the stems player (vocals / drums / bass / other)";
     stemBtn.addEventListener("click", () => splitStems(h));
@@ -1230,6 +1359,7 @@ function renderHistory(items) {
     tr.append(tdPlay, tdPrompt, tdAdapter, tdDur, tdDel);
     body.appendChild(tr);
   }
+  refreshStemIcons();   // ✂ vs 🎚 depending on whether stems already exist
 }
 
 // ---------- training + adapter library ------------------------------------------

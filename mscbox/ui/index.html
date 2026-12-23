@@ -386,7 +386,7 @@
   </section>
 </main>
 
-<!-- Stems modal — view/play the stem split of a clip -->
+<!-- Stems modal — waveform player + management for a clip's stem split -->
 <div id="stems-modal" class="modal" hidden>
   <div class="modal-panel">
     <div class="modal-head">
@@ -394,8 +394,35 @@
       <button id="stems-modal-close" class="icon-btn" title="Close">✕</button>
     </div>
     <div id="stems-modal-sub" class="modal-sub muted small"></div>
+    <div class="stem-player">
+      <div id="stems-waveform"></div>
+      <div class="stem-transport">
+        <button id="stems-play" class="icon-btn" title="Play / pause">▶</button>
+        <span id="stems-time" class="muted small">0:00 / 0:00</span>
+      </div>
+    </div>
     <div id="stems-modal-body" class="modal-body"></div>
+    <details class="advanced" id="stems-settings">
+      <summary>Separation settings <span class="muted small">— used for the next split / re-split</span></summary>
+      <div class="adv-grid">
+        <label>Model
+          <select id="stem-model" title="htdemucs: 4 stems. htdemucs_6s: 6 stems (+guitar, piano). htdemucs_ft: fine-tuned 4-stem variant. mdx_extra_q: 2-stem vocal separation (best demucs vocal model).">
+            <option value="htdemucs">htdemucs — 4 stems (default)</option>
+            <option value="htdemucs_6s">htdemucs_6s — 6 stems (+ guitar, piano)</option>
+            <option value="htdemucs_ft">htdemucs_ft — 4 stems, fine-tuned</option>
+            <option value="mdx_extra_q">mdx_extra_q — 2 stems (vocals / no vocals)</option>
+          </select>
+        </label>
+        <label>Segment overlap <span id="stem-overlap-label">0.50</span>
+          <input id="stem-overlap" type="range" min="0" max="0.9" step="0.05" value="0.5" title="Crossfade fraction between processed segments — higher is smoother at the seams but slower">
+        </label>
+      </div>
+    </details>
     <div class="modal-foot">
+      <span id="stems-msg" class="muted small"></span>
+      <button id="stems-modal-copy" title="Copy the stems folder path to the clipboard">📋 Copy path</button>
+      <button id="stems-modal-resplit" title="Re-run the separation with the settings above (overwrites existing stems)">↻ Re-split</button>
+      <button id="stems-modal-delete" class="danger" title="Delete these stems from disk">🗑 Delete</button>
       <button id="stems-modal-open" title="Open the stems folder in your file manager (on the machine running mscbox)">📂 Open folder</button>
     </div>
   </div>
@@ -444,6 +471,7 @@ document.addEventListener('click', function (e) {
   });
 });
 </script>
+<script src="/ui/vendor/wavesurfer.min.js"></script>
 <script src="/ui/app.js"></script>
 </body>
 </html>
