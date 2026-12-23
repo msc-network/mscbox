@@ -16,6 +16,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Library-track stem splitting** — every library row now has a ✂ button that splits the full track (not just generated clips) into stems with the same job/progress flow and opens the stems player when done; the ✂/🎚 icon state now covers library rows too. The manifest API exposes each track's absolute path so the separation can run on any library file
 - **Combine tray (stitch clips)** — a new 🧩 button on Recent generations adds/removes a clip in a persistent combine tray above the list (reorder ◀▶, remove ✕, survives refreshes, auto-prunes deleted clips). **🧵 Combine** runs a new `POST /api/combine` job that stitches the tray clips into one wav with an equal-power crossfade at each seam (configurable 0–1000 ms, default 80), resampling to the first clip's rate when needed. The result is saved as a normal generation (`combine-<timestamp>.wav`) with sidecar metadata recording the sources and crossfade, so it plays, deletes and lists like any other clip
 
+### Fixed
+- **Library actions column too narrow** — with five buttons per row (auto-caption · clear · play · stems · remove) the fixed-width actions cell squeezed the ✕ onto a second line under the track title; the library actions column is wider now so every row keeps its buttons on one line and the title/info sit further right
+- **Combine tray ◀ ▶ buttons hard to hit / silent no-ops** — the tray chip buttons are the same size as the app's other icon buttons again (they had been shrunk to 19×17 px), and ◀ on the first clip / ▶ on the last clip are now visibly disabled with an explanatory tooltip instead of silently doing nothing
+
 ## [0.1.5] - 2026-12-22
 
 ### Added

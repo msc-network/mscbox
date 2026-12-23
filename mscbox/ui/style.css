@@ -310,6 +310,8 @@ button.danger:hover { border-color: #f7768e; color: #f7768e; }
 
 /* per-row actions */
 .col-act { width: 126px; white-space: nowrap; text-align: center; }
+/* library rows carry 5 buttons (caption · clear · play · stems · remove) — they need more room */
+#track-table .col-act { width: 170px; }
 .icon-btn:disabled { opacity: .35; cursor: default; }
 .icon-btn {
   background: none; border: 1px solid transparent; color: var(--muted);
@@ -460,7 +462,7 @@ button.danger:hover { border-color: #f7768e; color: #f7768e; }
 .tray-label { font-size: 12px; color: var(--muted); }
 #combine-items { display: flex; gap: 6px; flex-wrap: wrap; flex: 1; }
 .tray-chip { display: inline-flex; align-items: center; gap: 2px; cursor: default; }
-.tray-chip .icon-btn { padding: 0 4px; font-size: 11px; }
+.tray-chip .icon-btn { padding: 2px 7px; font-size: 12px; }
 .tray-xfade { font-size: 12px; color: var(--muted); display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .tray-xfade input {
   width: 64px; background: var(--bg); border: 1px solid var(--border);

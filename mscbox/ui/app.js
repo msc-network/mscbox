@@ -1298,8 +1298,12 @@ function renderCombineTray() {
       b.addEventListener("click", (e) => { e.stopPropagation(); fn(); });
       return b;
     };
-    chip.appendChild(mk("◀", "Move earlier", () => moveTrayItem(i, -1)));
-    chip.appendChild(mk("▶", "Move later", () => moveTrayItem(i, 1)));
+    const earlier = mk("◀", "Move earlier", () => moveTrayItem(i, -1));
+    if (i === 0) { earlier.disabled = true; earlier.title = "Already first in the tray"; }
+    chip.appendChild(earlier);
+    const later = mk("▶", "Move later", () => moveTrayItem(i, 1));
+    if (i === combineTray.length - 1) { later.disabled = true; later.title = "Already last in the tray"; }
+    chip.appendChild(later);
     chip.appendChild(mk("✕", "Remove from tray", () => removeTrayItem(i)));
     box.appendChild(chip);
   });
