@@ -43,10 +43,18 @@ which also bundles UVR/MDX models. Decision for later: ship demucs first, add a
 
 **Open questions:** none blocking. Demucs is a known quantity.
 
-## Phase 2 — Combine / stitch workflow
+## Phase 2 — Combine / stitch workflow ✅ (shipped on bionic/v0.2)
 
 **Goal:** select several WAVs (generated clips, extends, stems), order them, and
 stitch into one file — with crossfades — without leaving mscbox.
+
+**Built:** 🧩 button on Recent generations toggles clips into a persistent
+combine tray (ordered chips, reorder/remove, survives refreshes, auto-prunes
+deleted clips). 🧵 Combine runs `POST /api/combine`, which stitches with
+equal-power crossfades (0–1000 ms, default 80) and linear resampling to the
+first clip's rate; the result saves as a normal generation
+(`combine-<timestamp>.wav`) with a sidecar recording `sources` and
+crossfade_ms. Library-track ✂ stem splitting also shipped alongside it.
 
 **Approach:**
 
@@ -60,11 +68,14 @@ stitch into one file — with crossfades — without leaving mscbox.
 - Works naturally with Extend chains: extend A → extend again → stitch the best
   takes together.
 
-**Open questions (need user input):**
+**Still open (need user input):**
 
 - Does "A+B" (already on the wishlist) mean *blend* (mix two clips together) or
-  *stitch* (sequencing)? Proposal: the combine tray handles sequencing; blending
-  is a separate per-pair operation (simple mix with gain per side). Confirm.
+  *stitch* (sequencing)? The tray now covers stitching; blending would be a
+  separate per-pair operation (simple mix with gain per side). Confirm before
+  building.
+- Adding stems or library tracks directly to the combine tray (backend already
+  accepts any resolvable wav path — only UI wiring is missing).
 
 ## Phase 3 — Editor & Timeline DAW
 
