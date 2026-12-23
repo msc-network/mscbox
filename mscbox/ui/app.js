@@ -758,6 +758,7 @@ function applyClipSettings(h) {
   }
   if (h.bpm != null) $("#ace-bpm").value = h.bpm; else $("#ace-bpm").value = "";
   $("#ace-key").value = h.key || "";
+  $("#lyrics").value = h.lyrics || "";
   const sel = $("#adapter-select");
   if ([...sel.options].some((o) => o.value === (h.adapter || ""))) sel.value = h.adapter || "";
   if (h.seed != null) $("#seed").value = h.seed; else $("#seed").value = "";
@@ -792,6 +793,7 @@ function applyEngineUI() {
   // trains its own LoRA/LoKr adapters on the Train page)
   fillAdapterSelect(adaptersCache);
   $("#temp-row").style.display = ace ? "none" : "";
+  $("#lyrics-row").hidden = !ace;   // lyrics are ACE-Step-only (lyric-conditioned gen)
   $("#cfg-name").textContent = ace ? "Guidance (CFG)" : "Prompt adherence (CFG)";
   localStorage.setItem(ENGINE_KEY, selectedEngine());
 }
@@ -832,6 +834,7 @@ async function generate() {
         steps: ace ? +$("#ace-steps").value : undefined,
         bpm: ace && $("#ace-bpm").value.trim() !== "" ? +$("#ace-bpm").value : undefined,
         key: ace && $("#ace-key").value.trim() !== "" ? $("#ace-key").value.trim() : undefined,
+        lyrics: ace && $("#lyrics").value.trim() !== "" ? $("#lyrics").value : undefined,
       }),
     });
     if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
@@ -916,6 +919,7 @@ function currentGenSettings() {
     steps: selectedEngine() === "acestep" ? +$("#ace-steps").value : undefined,
     bpm: selectedEngine() === "acestep" && $("#ace-bpm").value.trim() !== "" ? +$("#ace-bpm").value : undefined,
     key: selectedEngine() === "acestep" ? ($("#ace-key").value.trim() || undefined) : undefined,
+    lyrics: selectedEngine() === "acestep" ? ($("#lyrics").value.trim() || undefined) : undefined,
   };
 }
 function applyGenSettings(s) {
@@ -926,6 +930,7 @@ function applyGenSettings(s) {
   if (s.steps != null) { $("#ace-steps").value = s.steps; $("#steps-label").textContent = s.steps; }
   $("#ace-bpm").value = s.bpm != null ? s.bpm : "";
   $("#ace-key").value = s.key || "";
+  $("#lyrics").value = s.lyrics || "";
   const sel = $("#adapter-select");
   if (s.adapter != null && [...sel.options].some((o) => o.value === s.adapter)) sel.value = s.adapter;
   if (s.duration_s) {
@@ -981,6 +986,42 @@ async function loadHistory() {
   } catch { /* leave as-is */ }
 }
 
+// split a generated clip into stems via demucs (job-based, live progress)
+async function splitStems(h) {
+  const status = $("#gen-status");
+  const label = (h.prompt || h.file_name || "clip").slice(0, 50);
+  status.textContent = `splitting “${label}” into stems…`;
+  try {
+    const res = await fetch("/api/stems", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ source: h.file_name, model: "htdemucs" }),
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    const { job_id } = await res.json();
+    const timer = setInterval(async () => {
+      let j;
+      try { j = await (await fetch(`/api/jobs/${job_id}`)).json(); }
+      catch { return; }
+      if (j.status === "done") {
+        clearInterval(timer);
+        const m = j.metadata || {};
+        const dir = (h.file_name || "").replace(/\.wav$/i, "");
+        status.textContent =
+          `✓ stems saved: ${(m.stems || []).join(", ")} — data/stems/${dir}/`;
+      } else if (j.status === "error") {
+        clearInterval(timer);
+        status.textContent = `stem split failed: ${j.error}`;
+      } else {
+        const last = (j.log || []).pop();
+        if (last) status.textContent = `splitting “${label}”… ${last}`;
+      }
+    }, 1500);
+  } catch (e) {
+    status.textContent = `stem split failed: ${e.message}`;
+  }
+}
+
 function renderHistory(items) {
   const body = $("#history-body");
   body.innerHTML = "";
@@ -1033,6 +1074,12 @@ function renderHistory(items) {
       });
       tdPlay.appendChild(reuse);
     }
+    const stemBtn = document.createElement("button");
+    stemBtn.className = "icon-btn";
+    stemBtn.textContent = "✂";
+    stemBtn.title = "Split into stems (vocals / drums / bass / other) — saved under data/stems";
+    stemBtn.addEventListener("click", () => splitStems(h));
+    tdPlay.appendChild(stemBtn);
 
     const tdPrompt = document.createElement("td");
     tdPrompt.className = "title";

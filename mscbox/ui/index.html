@@ -210,6 +210,15 @@
         </label>
         <label id="ace-scale-row" hidden>LoRA strength <input id="ace-lora-scale" type="number" min="0.1" max="1" step="0.05" value="1" title="How strongly the adapter is applied — lower it to blend the adapter with the base model"></label>
       </div>
+      <div id="lyrics-row" hidden>
+        <label>Lyrics
+          <button type="button" class="info" aria-label="What do lyrics do?" data-pop="pop-lyrics">
+            <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="none" stroke="currentColor" stroke-width="1.5"/><rect x="7.2" y="7" width="1.6" height="4.6" rx="0.8" fill="currentColor"/><circle cx="8" cy="4.7" r="1.1" fill="currentColor"/></svg>
+          </button>
+          <div id="pop-lyrics" class="info-pop" hidden>Lyric-conditioned generation (ACE-Step only). Use structure tags like [verse], [chorus], [bridge] — the engine follows them. Leave empty for an instrumental. The prompt still controls style/genre.</div>
+        </label>
+        <textarea id="lyrics" rows="4" placeholder="[verse]&#10;your lyrics here…&#10;&#10;[chorus]&#10;…"></textarea>
+      </div>
       <details class="advanced">
         <summary>Advanced sampling</summary>
         <div class="adv-grid">

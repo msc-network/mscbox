@@ -5,6 +5,12 @@ All notable changes to mscbox are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- **Lyrics field for ACE-Step generation** — the Generate page gains a lyrics textarea (shown only when ACE-Step is selected). Use structure tags like `[verse]` / `[chorus]` / `[bridge]`; the lyrics are sent to the engine for lyric-conditioned generation, recorded in the clip's sidecar metadata, and saved/restored with generation settings and the clip reuse button. Leave empty for instrumentals
+- **Stem splitting via demucs** — a new ✂ button on Recent generations splits a clip into vocals / drums / bass / other stems (htdemucs, Meta, MIT). Runs as a background job with live progress; stems land in `data/stems/<name>/` with a `meta.json` sidecar recording the source, model and stems. The `demucs` package joins the `[ml]` extra (separation weights download on first use, a few hundred MB); a 90 s clip separates in seconds on a 4090. The `/api/stems` endpoint also accepts any wav path, so library tracks can be split too — stems are the input for the upcoming combine/timeline work
+
 ## [0.1.5] - 2026-12-22
 
 ### Added

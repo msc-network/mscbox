@@ -59,6 +59,11 @@ class GenerateRequest(BaseModel):
     lyrics: str | None = Field(default=None, max_length=2000)  # ACE-Step lyrics
 
 
+class StemsRequest(BaseModel):
+    source: str = Field(min_length=1)   # generated file name or absolute path
+    model: Literal["htdemucs", "htdemucs_6s", "htdemucs_ft"] = "htdemucs"
+
+
 class TrainRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80, pattern=r"^[\w .-]+$")
     base_model: str = "small"
@@ -1680,12 +1685,65 @@ def create_app(manifest_path: str | Path | None = None,
                 pass  # wav is gone; a stray sidecar is harmless
         return {"ok": True, "removed": removed}
 
+    # ---- API: stem separation (demucs) ------------------------------------------
+    def _run_stems(job_id: str, source: str, model: str):
+        from .stems import split_stems
+        log: list[str] = []
+
+        def progress(msg: str):
+            log.append(msg)
+            if len(log) > 500:
+                del log[:200]
+            with jobs_lock:
+                state["jobs"][job_id]["log"] = list(log[-15:])
+
+        try:
+            with jobs_lock:
+                state["jobs"][job_id]["status"] = "separating"
+            # a bare file name resolves inside the generated output folder;
+            # anything else is treated as a path (e.g. a library track)
+            src = output_dir / Path(source).name
+            if not src.exists():
+                src = Path(source)
+            if not src.exists():
+                raise FileNotFoundError(f"file not found: {source}")
+            out_dir = paths.stems_dir() / src.stem
+            result = split_stems(src, out_dir, model=model, progress=progress)
+            sidecar = {
+                "source": str(src), "model": result["model"],
+                "stems": result["stems"], "sample_rate": result["sample_rate"],
+                "created_at": time.time(),
+            }
+            (out_dir / "meta.json").write_text(
+                json.dumps(sidecar, indent=2), encoding="utf-8")
+            progress("done")
+            with jobs_lock:
+                state["jobs"][job_id].update(status="done", metadata=result)
+        except Exception as e:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+
+    @app.post("/api/stems")
+    def start_stems(req: StemsRequest):
+        from .stems import demucs_available
+        if not demucs_available():
+            raise HTTPException(
+                503, "Stem splitting needs the 'demucs' package — "
+                     "install it with: uv pip install demucs")
+        job_id = uuid.uuid4().hex[:8]
+        with jobs_lock:
+            state["jobs"][job_id] = {"status": "queued", "kind": "stems",
+                                     "log": []}
+        threading.Thread(target=_run_stems, args=(job_id, req.source, req.model),
+                         daemon=True).start()
+        return {"job_id": job_id}
+
     @app.get("/api/active-jobs")
     def active_jobs():
         """Jobs still running — lets the UI reattach after a page refresh."""
         active = {"queued", "picking", "preparing", "tokenizing",
                   "captions", "training", "scanning", "downloading", "moving",
-                  "installing"}
+                  "installing", "separating"}
         with jobs_lock:
             return {"jobs": [
                 {"job_id": jid,

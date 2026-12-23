@@ -37,6 +37,8 @@ ml = [
     "imageio-ffmpeg",
     # MOSS-Audio caption engine (mscbox.moss vendored code)
     "tiktoken",
+    # stem separation (MIT; weights download on first use)
+    "demucs>=4.0",
 ]
 app = [
     "fastapi",

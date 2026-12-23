@@ -110,6 +110,13 @@ def generated_dir() -> Path:
     return data_dir() / "generated"
 
 
+def stems_dir() -> Path:
+    """Stem splits (data/stems/<source-name>/{vocals,drums,bass,other}.wav)."""
+    d = data_dir() / "stems"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def model_dir_override() -> Path | None:
     """User-configured models folder (settings.json ``model_dir``), if set.
 
