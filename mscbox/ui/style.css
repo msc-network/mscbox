@@ -435,4 +435,16 @@ button.danger:hover { border-color: #f7768e; color: #f7768e; }
 }
 .stem-transport { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
 .stem-row.active { background: rgba(0, 148, 170, .14); border-radius: 6px; }
-#stems-msg { flex: 1; text-align: left; }
+#stems-msg { flex: 1; text-align: left; align-self: center; }
+
+/* separation settings inside the stems modal */
+#stems-settings { margin: 0 16px 8px; }
+#stems-settings .adv-grid { flex-direction: column; gap: 12px; }
+#stems-settings .adv-grid label { min-width: 0; }
+#stems-settings select {
+  display: block; width: 100%; margin-top: 4px;
+  background: var(--bg); border: 1px solid var(--border); color: var(--text);
+  padding: 7px 10px; border-radius: 6px; font-size: 13px;
+}
+#stems-settings select:focus { border-color: var(--accent); outline: none; }
+#stems-settings input[type="range"] { margin-top: 6px; }
