@@ -64,6 +64,10 @@ class StemsRequest(BaseModel):
     model: Literal["htdemucs", "htdemucs_6s", "htdemucs_ft"] = "htdemucs"
 
 
+class RevealRequest(BaseModel):
+    path: str = Field(min_length=1)
+
+
 class TrainRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80, pattern=r"^[\w .-]+$")
     base_model: str = "small"
@@ -1722,6 +1726,68 @@ def create_app(manifest_path: str | Path | None = None,
         except Exception as e:
             with jobs_lock:
                 state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+
+    @app.get("/api/stems")
+    def list_stems():
+        """All stem splits on disk — source, model, and playable stem URLs."""
+        root = paths.stems_dir()
+        out = []
+        for d in sorted(root.iterdir(), key=lambda q: q.stat().st_mtime,
+                        reverse=True):
+            if not d.is_dir():
+                continue
+            meta = {}
+            meta_p = d / "meta.json"
+            if meta_p.exists():
+                try:
+                    meta = json.loads(meta_p.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    pass
+            stems = [{"name": w.stem, "url": f"/stems/{d.name}/{w.name}"}
+                     for w in sorted(d.glob("*.wav"))]
+            if not stems:
+                continue
+            out.append({
+                "name": d.name,
+                "source": meta.get("source"),
+                "model": meta.get("model", "htdemucs"),
+                "created_at": meta.get("created_at") or d.stat().st_mtime,
+                "stems": stems,
+                "path": str(d),
+            })
+        return {"stems": out}
+
+    @app.get("/stems/{folder}/{file_name}")
+    def serve_stem(folder: str, file_name: str):
+        """Serve a stem wav for playback/download in the stems modal."""
+        p = paths.stems_dir() / Path(folder).name / Path(file_name).name
+        if not p.exists():
+            raise HTTPException(404, "Stem file not found")
+        return FileResponse(p, media_type="audio/wav")
+
+    @app.post("/api/reveal")
+    def reveal_path(req: RevealRequest):
+        """Open a folder (or file) in the system file manager.
+
+        Runs on the machine hosting the service — the desktop app and local
+        web-server mode both qualify; remote/Docker setups reveal on the
+        server, which is noted in the UI tooltip."""
+        import subprocess
+        import sys as _sys
+        p = Path(req.path)
+        if not p.exists():
+            raise HTTPException(404, "Path not found")
+        try:
+            if _sys.platform == "win32":
+                import os
+                os.startfile(str(p))  # opens the folder in Explorer
+            elif _sys.platform == "darwin":
+                subprocess.Popen(["open", str(p)])
+            else:
+                subprocess.Popen(["xdg-open", str(p)])
+        except OSError as e:
+            raise HTTPException(500, f"Could not open folder: {e}")
+        return {"ok": True}
 
     @app.post("/api/stems")
     def start_stems(req: StemsRequest):

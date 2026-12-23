@@ -986,12 +986,106 @@ async function loadHistory() {
   } catch { /* leave as-is */ }
 }
 
-// split a generated clip into stems via demucs (job-based, live progress)
+// ---- stems: split + modal viewer -----------------------------------------
+let stemsAudio = null;
+let stemsEntryDir = "";
+
+async function fetchStemsList() {
+  const res = await fetch("/api/stems");
+  if (!res.ok) throw new Error("could not load the stems list");
+  return (await res.json()).stems || [];
+}
+
+function stopStemsAudio() {
+  if (stemsAudio) { stemsAudio.pause(); stemsAudio = null; }
+  for (const b of document.querySelectorAll("#stems-modal-body .stem-play"))
+    b.textContent = "▶";
+}
+
+function closeStemsModal() {
+  stopStemsAudio();
+  $("#stems-modal").hidden = true;
+}
+
+function renderStemsModal(entry) {
+  stemsEntryDir = entry.path || "";
+  const base = String(entry.source || entry.name).split(/[\\/]/).pop()
+    .replace(/\.wav$/i, "");
+  $("#stems-modal-title").textContent = `Stems — ${base.slice(0, 46)}`;
+  $("#stems-modal-sub").textContent =
+    `separated with ${entry.model} · ${entry.stems.length} stems · data/stems/${entry.name}/`;
+  const body = $("#stems-modal-body");
+  body.innerHTML = "";
+  stopStemsAudio();
+  for (const s of entry.stems) {
+    const row = document.createElement("div");
+    row.className = "stem-row";
+    const play = document.createElement("button");
+    play.className = "icon-btn stem-play";
+    play.textContent = "▶";
+    play.title = `Play ${s.name}`;
+    play.addEventListener("click", () => {
+      // reset every button, then toggle: pause/resume the current stem,
+      // or start this one (no double-click-to-stop jank)
+      for (const b of document.querySelectorAll("#stems-modal-body .stem-play"))
+        b.textContent = "▶";
+      if (stemsAudio && stemsAudio.dataset.url === s.url) {
+        if (stemsAudio.paused) { stemsAudio.play(); play.textContent = "⏸"; }
+        return;
+      }
+      if (stemsAudio) stemsAudio.pause();
+      stemsAudio = new Audio(s.url);
+      stemsAudio.dataset.url = s.url;
+      stemsAudio.onended = () => { play.textContent = "▶"; };
+      stemsAudio.play().catch(() => {});
+      play.textContent = "⏸";
+    });
+    const name = document.createElement("span");
+    name.className = "stem-name";
+    name.textContent = s.name;
+    const dl = document.createElement("a");
+    dl.className = "icon-btn stem-dl";
+    dl.textContent = "⤓";
+    dl.href = s.url;
+    dl.download = `${entry.name}_${s.name}.wav`;
+    dl.title = "Download this stem";
+    row.append(play, name, dl);
+    body.appendChild(row);
+  }
+  $("#stems-modal").hidden = false;
+}
+
+$("#stems-modal-close").addEventListener("click", closeStemsModal);
+$("#stems-modal").addEventListener("click", (e) => {
+  if (e.target.id === "stems-modal") closeStemsModal();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("#stems-modal").hidden) closeStemsModal();
+});
+$("#stems-modal-open").addEventListener("click", async () => {
+  if (!stemsEntryDir) return;
+  try {
+    const res = await fetch("/api/reveal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: stemsEntryDir }),
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+  } catch (e) {
+    $("#gen-status").textContent = `could not open folder: ${e.message}`;
+  }
+});
+
+// ✂ on a generation: open the stems viewer if already split, otherwise
+// split (job with live progress) and open the viewer when it lands
 async function splitStems(h) {
   const status = $("#gen-status");
   const label = (h.prompt || h.file_name || "clip").slice(0, 50);
-  status.textContent = `splitting “${label}” into stems…`;
+  const stemName = (h.file_name || "").replace(/\.wav$/i, "");
   try {
+    let entry = (await fetchStemsList()).find((e) => e.name === stemName);
+    if (entry) { renderStemsModal(entry); return; }
+    status.textContent = `splitting “${label}” into stems…`;
     const res = await fetch("/api/stems", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -999,24 +1093,28 @@ async function splitStems(h) {
     });
     if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
     const { job_id } = await res.json();
-    const timer = setInterval(async () => {
-      let j;
-      try { j = await (await fetch(`/api/jobs/${job_id}`)).json(); }
-      catch { return; }
-      if (j.status === "done") {
-        clearInterval(timer);
-        const m = j.metadata || {};
-        const dir = (h.file_name || "").replace(/\.wav$/i, "");
-        status.textContent =
-          `✓ stems saved: ${(m.stems || []).join(", ")} — data/stems/${dir}/`;
-      } else if (j.status === "error") {
-        clearInterval(timer);
-        status.textContent = `stem split failed: ${j.error}`;
-      } else {
-        const last = (j.log || []).pop();
-        if (last) status.textContent = `splitting “${label}”… ${last}`;
-      }
-    }, 1500);
+    await new Promise((resolve, reject) => {
+      const timer = setInterval(async () => {
+        let j;
+        try { j = await (await fetch(`/api/jobs/${job_id}`)).json(); }
+        catch { return; }
+        if (j.status === "done") { clearInterval(timer); resolve(); }
+        else if (j.status === "error") {
+          clearInterval(timer); reject(new Error(j.error));
+        } else {
+          const last = (j.log || []).pop();
+          if (last) status.textContent = `splitting “${label}”… ${last}`;
+        }
+      }, 1500);
+    });
+    entry = (await fetchStemsList()).find((e) => e.name === stemName);
+    if (entry) {
+      status.textContent =
+        `✓ stems saved: ${entry.stems.map((s) => s.name).join(", ")} — data/stems/${stemName}/`;
+      renderStemsModal(entry);
+    } else {
+      status.textContent = "✓ stems saved — but they didn't appear in the list";
+    }
   } catch (e) {
     status.textContent = `stem split failed: ${e.message}`;
   }
@@ -1077,7 +1175,7 @@ function renderHistory(items) {
     const stemBtn = document.createElement("button");
     stemBtn.className = "icon-btn";
     stemBtn.textContent = "✂";
-    stemBtn.title = "Split into stems (vocals / drums / bass / other) — saved under data/stems";
+    stemBtn.title = "Split into stems & open the stems player (vocals / drums / bass / other)";
     stemBtn.addEventListener("click", () => splitStems(h));
     tdPlay.appendChild(stemBtn);
 

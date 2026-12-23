@@ -386,6 +386,21 @@
   </section>
 </main>
 
+<!-- Stems modal — view/play the stem split of a clip -->
+<div id="stems-modal" class="modal" hidden>
+  <div class="modal-panel">
+    <div class="modal-head">
+      <h3 id="stems-modal-title">Stems</h3>
+      <button id="stems-modal-close" class="icon-btn" title="Close">✕</button>
+    </div>
+    <div id="stems-modal-sub" class="modal-sub muted small"></div>
+    <div id="stems-modal-body" class="modal-body"></div>
+    <div class="modal-foot">
+      <button id="stems-modal-open" title="Open the stems folder in your file manager (on the machine running mscbox)">📂 Open folder</button>
+    </div>
+  </div>
+</div>
+
 <!-- First-run terms acceptance gate -->
 <div id="terms-gate" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1000;align-items:center;justify-content:center;padding:20px">
   <div style="background:var(--bg-elev,var(--surface,#1b1f24));border:1px solid var(--border);border-radius:12px;max-width:560px;width:100%;padding:22px 24px;font-size:13px;line-height:1.6;color:var(--muted)">
