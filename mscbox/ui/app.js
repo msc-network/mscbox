@@ -1344,7 +1344,7 @@ function renderHistory(items) {
     del.textContent = "✕";
     del.title = "Delete this clip and its metadata from disk";
     del.addEventListener("click", async () => {
-      if (!confirm(`Delete “${(h.prompt || h.file_name || "this clip").slice(0, 70)}”?\nThe wav file and its metadata will be removed from disk.`)) return;
+      if (!confirm(`Delete “${(h.prompt || h.file_name || "this clip").slice(0, 70)}”?\nThe wav file and its metadata will be removed from disk.\n\nNote: any stems split from this clip are NOT deleted — they stay in data/stems/<name>/ (delete them from the stems player).`)) return;
       try {
         const res = await fetch(`/api/generations/${encodeURIComponent(h.file_name)}`, { method: "DELETE" });
         if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
