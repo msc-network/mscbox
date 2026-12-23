@@ -66,25 +66,80 @@ stitch into one file — with crossfades — without leaving mscbox.
   *stitch* (sequencing)? Proposal: the combine tray handles sequencing; blending
   is a separate per-pair operation (simple mix with gain per side). Confirm.
 
-## Phase 3 — Editor tab (DAW-lite)
+## Phase 3 — Editor & Timeline DAW
 
-**Goal:** waveform-level editing that the combine workflow feeds into.
+**Goal (expanded vision):** a traditional timeline DAW inside mscbox — multiple
+addable tracks, drag-and-drop clips from the Library (generated or not), A/B
+loop markers, and export. Stems from Phase 1 layer onto separate tracks. Later:
+per-track effects (EQ, compression) to widen the scope further.
 
-**Approach (staged):**
+**Technology research:**
 
-1. **Waveform view + trim/crossfade/fade** on a clip — `wavesurfer.js` in the
-   existing web UI, operating on server-side rendered regions (no full NLE).
-2. **Multi-track view** — stack stems of one clip, mute/solo, render mixdown.
-3. **Timeline arrangement** — place clips/stems on a timeline, reorder, render.
-   This is the "full DAW" endpoint; keep it deliberately simple (linear timeline,
-   no effects rack initially — effects can ride on top of demucs/other models
-   later if wanted).
+- **Playback core:** the Web Audio API — works identically in browser mode and
+  inside the Tauri shell, sample-accurate scheduling for launches/loops.
+- **Tone.js** (MIT, ~15k★, active): a full Web Audio framework — transport,
+  scheduling, and *built-in* EQ/compressor/limiter/gain nodes. Ideal substrate
+  for the effects layer and for mixdown rendering.
+- **wavesurfer.js** (BSD-3, active): waveform rendering with a regions plugin
+  (drag/trim) — the right tool for the single-clip editor stage, not for
+  multi-track.
+- **Multi-track timeline:** custom canvas rendering is recommended (full
+  control, no heavy dependency, matches our dark UI). Alternative: embed
+  Station Playlist (MIT, a complete embeddable web DAW) for a quick start —
+  faster, but integration limits and a foreign UI; keep as a fallback option.
+- **Export/render:** in-browser `OfflineAudioContext` render → upload the WAV
+  (what-you-hear-is-what-you-gets, exact match with preview). Server-side ffmpeg
+  mixing only if we ever need renders bigger than memory.
+- **Project format:** a JSON project file (clip placements, gains, effects,
+  source file hashes) — save/load/rebuild, consistent with our sidecar-metadata
+  philosophy.
 
-**Open questions:** how much editing should be destructive vs non-destructive
-(proposal: always non-destructive — edits are render operations producing new
-files, originals untouched, consistent with "your files stay where they are").
+**Staged approach:**
 
-## Phase 4 — Voice & lyrics
+1. **Single-clip editor** — waveform view, trim/crossfade/fade (wavesurfer.js),
+   non-destructive: edits render new files, originals untouched.
+2. **Multi-track timeline** — add/remove tracks, drag clips from Library and
+   Recent generations onto the timeline, move/trim, **A/B loop markers**, looped
+   playback, mute/solo per track, mixdown export.
+3. **Stem layering** — split a clip into stems (Phase 1) and drop each stem on
+   its own track; balance/arrange them.
+4. **Per-track effects** — Tone.js EQ/compression/gain per track, plus a master
+   chain; baked at export.
+5. **Project save/load** — JSON projects; re-open any arrangement later.
+
+**Open questions:** none blocking — but stage 2 (timeline) is the biggest single
+chunk of work in this roadmap; it may deserve its own release checkpoint
+(v0.3?) if v0.2 should ship sooner.
+
+## Phase 4 — Ableton-style clip launcher (performance mode)
+
+**Goal:** drag clips from the Library (generated or not) into launch slots and
+trigger them live with a MIDI controller — quantized starts, looping, scenes.
+
+**Why it comes after the timeline:** it reuses the same playback engine (Web
+Audio scheduling, Tone.js transport) and the same clip/project model — building
+the timeline first makes the launcher dramatically cheaper.
+
+**Technology research:**
+
+- **MIDI input is the main cross-platform risk.** The Tauri webview differs per
+  OS: Windows = WebView2 (Chromium) → Web MIDI API works; macOS = WKWebView →
+  Web MIDI support is shaky; Linux = WebKitGTK → no Web MIDI at all.
+  **Recommendation:** a native MIDI bridge in the Tauri shell (Rust `midir`
+  crate) forwarding MIDI events to the UI via Tauri events — uniform across all
+  three platforms, plus "MIDI learn" becomes straightforward. Web MIDI stays as
+  the fallback for browser/server mode.
+- **Launch mechanics:** Web Audio scheduled playback with quantize options
+  (immediate / beat / bar), loop toggles, crossfaded clip switching, scene
+  launch (a row of clips firing together).
+- **MIDI learn:** assign any clip/slot to a MIDI note, pad or knob; store the
+  mapping in the project/library metadata.
+
+**Open questions:** how much of Ableton's behaviour to mirror (scenes, chains,
+FX racks) vs a focused launch-grid; whether the launcher edits the same project
+as the timeline or works standalone from library clips.
+
+## Phase 5 — Voice & lyrics
 
 **Goal:** get vocals/lyrics into generated songs; eventually *your* voice.
 
@@ -119,15 +174,20 @@ from scratch (harder; ACE-Step lyrics + SVC on a generated vocal is the pragmati
 - **HeartMuLa 3B** (~15.8 GB, Apache-2.0) — download-only for now in Aurora.
 - **Basic Pitch / YourMT3+** — MIDI transcription of generated clips (guitar/piano
   tabs from anything). Fun, low priority; Basic Pitch is lightweight.
-- **Faster-Whisper** — subtitles; only relevant once we have vocals (Phase 4).
+- **Faster-Whisper** — subtitles; only relevant once we have vocals (Phase 5).
 
-## Suggested v0.2 sequencing
+## Suggested sequencing
 
 1. **Lyrics field for ACE-Step** (hours — backend already done)
 2. **Stem splitting via demucs** (job + stems storage + UI actions)
 3. **Combine tray + stitch with crossfades** (uses stems + clips)
-4. **Editor tab stage 1** (waveform trim/crossfade/fade)
-5. **SVC research spike** (SoulX-Singer vs Seed-VC on our machine) → decide
+4. **Editor stage 1** (waveform trim/crossfade/fade)
+5. **Timeline DAW stages 2–3** (multi-track, A/B markers, stem layering) —
+   the big chunk; candidate for its own release checkpoint
+6. **Clip launcher** (Phase 5) once the playback engine exists
+7. **SVC research spike** (SoulX-Singer vs Seed-VC on our machine) — can run in
+   parallel whenever; decides the voice-cloning approach
 
-Each step is independently shippable; 1–3 alone would make v0.2 a meaningful
-"production workbench" release.
+Each step is independently shippable. A realistic split: **v0.2 = steps 1–4**
+(a meaningful "production workbench" release), **v0.3 = the DAW timeline +
+launcher** — or push straight through if the scope feels right.

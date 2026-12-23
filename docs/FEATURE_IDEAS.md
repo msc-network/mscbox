@@ -42,7 +42,9 @@ were mentioned in conversation but never fully specified.
 
 - **Stem splitting (source separation)** — split generated clips/library tracks into vocals/drums/bass/other stems. Research done: demucs (MIT) recommended as default, BS-RoFormer via `audio-separator` as optional quality tier. See [V02_ROADMAP](V02_ROADMAP.md) Phase 1.
 - **Combine/stitch workflow** — select several WAVs (clips, extends, stems), order, crossfade-stitch into one file with rebuildable source metadata. Feeds the editor tab. See [V02_ROADMAP](V02_ROADMAP.md) Phase 2.
-- **Lyrics field for ACE-Step** — backend already accepts `lyrics` (service.py); UI has no field. Free win for lyric-conditioned song generation. See [V02_ROADMAP](V02_ROADMAP.md) Phase 4 step 0.
-- **Voice cloning / singing voice conversion** — clone the user's voice onto generated vocal stems (SVC: SoulX-Singer Apache-2.0 vs Seed-VC — research spike needed). Depends on stem splitting. See [V02_ROADMAP](V02_ROADMAP.md) Phase 4.
+- **Lyrics field for ACE-Step** — backend already accepts `lyrics` (service.py); UI has no field. Free win for lyric-conditioned song generation. See [V02_ROADMAP](V02_ROADMAP.md) Phase 5 step 0.
+- **Voice cloning / singing voice conversion** — clone the user's voice onto generated vocal stems (SVC: SoulX-Singer Apache-2.0 vs Seed-VC — research spike needed). Depends on stem splitting. See [V02_ROADMAP](V02_ROADMAP.md) Phase 5.
+- **Timeline DAW** — multi-track timeline with drag-and-drop clips, A/B loop markers, export; stems layer on separate tracks; per-track EQ/compression later. Research: Tone.js (MIT) + wavesurfer.js (BSD-3) + custom canvas timeline. See [V02_ROADMAP](V02_ROADMAP.md) Phase 3.
+- **Ableton-style clip launcher** — drag library clips into launch slots, trigger via MIDI controller (native `midir` bridge in the Tauri shell for cross-platform MIDI). See [V02_ROADMAP](V02_ROADMAP.md) Phase 4.
 - **MIDI transcription of clips** — Basic Pitch (lightweight) or YourMT3+ for extracting MIDI from generated works. Low priority.
 - **More engine candidates** — ACE-Music V1 Flash (Apache-2.0, ~14 GB), MiniMax-Music3 (heavy, CUDA), HeartMuLa 3B — from the Aurora Audio Studio catalog; revisit when a real need appears.
