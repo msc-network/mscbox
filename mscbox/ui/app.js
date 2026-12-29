@@ -164,28 +164,33 @@ function renderTracks() {
   refreshStemIcons();   // ✂ vs 🎚 depending on whether stems already exist
 }
 
-// split a library track (absolute path) into stems, then open the player
+// split a library track (absolute path) into stems, then open the player.
+// Opens the split-settings dialog first (pre-filled with the global defaults)
+// so the user can accept or tweak before the job runs.
 async function splitLibraryTrack(t) {
   const src = t.path || t.relpath;
   const stemName = src.split(/[\\/]/).pop().replace(/\.wav$/i, "");
   try {
     const entry = (await fetchStemsList()).find((e) => e.name === stemName);
     if (entry) { renderStemsModal(entry); return; }
-    jobStatus(`splitting “${(t.title || stemName).slice(0, 40)}” into stems…`);
-    const settings = {
-      model: localStorage.getItem(STEM_MODEL_KEY) || "htdemucs",
-      overlap: parseFloat(localStorage.getItem(STEM_OVERLAP_KEY) ?? "0.5"),
-      quality: localStorage.getItem(STEM_QUALITY_KEY) || "high",
-    };
-    await runStemSplitJob(src, settings, jobStatus);
-    const fresh = (await fetchStemsList()).find((e) => e.name === stemName);
-    refreshStemIcons();
-    if (fresh) {
-      jobStatus(`✓ stems saved: ${fresh.stems.map((s) => s.name).join(", ")} — data/stems/${stemName}/`);
-      renderStemsModal(fresh);
-    } else {
-      jobStatus("✓ stems saved — but they didn't appear in the list");
-    }
+    await openSepModal(src, `Split “${(t.title || stemName).slice(0, 40)}” into stems`,
+      async (source, settings) => {
+        jobStatus(`splitting “${(t.title || stemName).slice(0, 40)}” into stems…`);
+        try {
+          await runStemSplitJob(source, settings, jobStatus);
+          const fresh = (await fetchStemsList()).find((e) => e.name === stemName);
+          refreshStemIcons();
+          if (currentTab === "stems") loadStemsTab();
+          if (fresh) {
+            jobStatus(`✓ stems saved: ${fresh.stems.map((s) => s.name).join(", ")} — data/stems/${stemName}/`);
+            renderStemsModal(fresh);
+          } else {
+            jobStatus("✓ stems saved — but they didn't appear in the list");
+          }
+        } catch (e) {
+          jobStatus(`stem split failed: ${e.message}`);
+        }
+      });
   } catch (e) {
     jobStatus(`stem split failed: ${e.message}`);
   }
@@ -1031,9 +1036,6 @@ async function loadHistory() {
 }
 
 // ---- stems: split + modal viewer -----------------------------------------
-const STEM_MODEL_KEY = "mscbox-stem-model";
-const STEM_OVERLAP_KEY = "mscbox-stem-overlap";
-const STEM_QUALITY_KEY = "mscbox-stem-quality";
 let stemsWs = null;          // wavesurfer instance for the currently loaded stem
 let stemsEntry = null;       // stems entry currently shown in the modal
 let stemsEntryDir = "";      // on-disk folder of the current entry
@@ -1049,23 +1051,88 @@ function fmtTime(s) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function stemsSettings() {
-  return {
-    model: $("#stem-model").value || "htdemucs",
-    overlap: parseFloat($("#stem-overlap").value),
-    quality: $("#stem-quality").value || "high",
-  };
+// ---------- separation settings: global defaults + per-split dialog ----------
+// Global defaults live server-side (Settings → Stem separation). The split
+// dialog opens pre-filled with them; tweaking there affects only that split.
+const SEP_MODEL_INFO = {
+  htdemucs: "4 stems — drums, bass, other, vocals",
+  htdemucs_6s: "6 stems — adds guitar and piano",
+  htdemucs_ft: "4 stems, fine-tuned variant of htdemucs",
+  mdx_extra_q: "2 stems — vocals / no vocals",
+  "fission-large": "Stem Fission Large — SOTA quality (~7 GB VRAM)",
+  "fission-small": "Stem Fission Small — ~40× faster (~4 GB VRAM)",
+  "fission-dereverb": "Stem Fission Dereverb — dry vocal + reverb",
+};
+
+let sepDefaults = null;   // cached {model, quality, overlap} from /api/settings
+async function getSepDefaults() {
+  if (sepDefaults) return sepDefaults;
+  try {
+    const s = await (await fetch("/api/settings")).json();
+    sepDefaults = {
+      model: s.sep_model || "htdemucs",
+      quality: s.sep_quality || "high",
+      overlap: typeof s.sep_overlap === "number" ? s.sep_overlap : 0.5,
+    };
+  } catch {
+    sepDefaults = { model: "htdemucs", quality: "high", overlap: 0.5 };
+  }
+  return sepDefaults;
 }
 
 // Stem Fission models take a quality setting and derive their own overlap;
 // demucs models take the overlap slider and ignore quality. Show only the
 // relevant control for the selected model.
-function updateStemSettingsUI() {
-  const model = $("#stem-model").value || "htdemucs";
-  const fission = model.startsWith("fission-");
-  $("#stem-quality-row").hidden = !fission;
-  $("#stem-overlap-row").hidden = fission;
+function toggleSepRows(modelSel, qualityRow, overlapRow) {
+  const fission = (modelSel.value || "").startsWith("fission-");
+  qualityRow.hidden = !fission;
+  overlapRow.hidden = fission;
 }
+
+let sepCtx = null;   // { source, onDone } while the dialog is open
+async function openSepModal(source, label, onDone, title) {
+  const d = await getSepDefaults();
+  sepCtx = { source, onDone };
+  $("#sep-modal-title").textContent = title || "✂ Split into stems";
+  $("#sep-modal-sub").textContent = label || "";
+  $("#sep-model").value = d.model;
+  $("#sep-quality").value = d.quality;
+  $("#sep-overlap").value = d.overlap;
+  $("#sep-overlap-label").textContent = Number(d.overlap).toFixed(2);
+  toggleSepRows($("#sep-model"), $("#sep-quality-row"), $("#sep-overlap-row"));
+  $("#sep-msg").textContent = "";
+  $("#sep-modal").hidden = false;
+}
+
+function closeSepModal() {
+  $("#sep-modal").hidden = true;
+  sepCtx = null;
+}
+
+$("#sep-model").addEventListener("change", () =>
+  toggleSepRows($("#sep-model"), $("#sep-quality-row"), $("#sep-overlap-row")));
+$("#sep-overlap").addEventListener("input", (e) => {
+  $("#sep-overlap-label").textContent = parseFloat(e.target.value).toFixed(2);
+});
+$("#sep-modal-close").addEventListener("click", closeSepModal);
+$("#sep-cancel").addEventListener("click", closeSepModal);
+$("#sep-modal").addEventListener("click", (e) => {
+  if (e.target.id === "sep-modal") closeSepModal();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !$("#sep-modal").hidden) closeSepModal();
+});
+$("#sep-go").addEventListener("click", async () => {
+  if (!sepCtx) return;
+  const { source, onDone } = sepCtx;
+  const settings = {
+    model: $("#sep-model").value || "htdemucs",
+    overlap: parseFloat($("#sep-overlap").value),
+    quality: $("#sep-quality").value || "high",
+  };
+  closeSepModal();
+  await onDone(source, settings);
+});
 
 function stemsMsg(text) { $("#stems-msg").textContent = text || ""; }
 
@@ -1077,6 +1144,150 @@ function destroyStemsPlayer() {
   if (p) p.textContent = "▶";
   const t = $("#stems-time");
   if (t) t.textContent = "0:00 / 0:00";
+  spectroToken++;
+  const sc = $("#stems-spectro");
+  if (sc) sc.hidden = true;
+}
+
+// ---------- spectrogram (canvas, log-frequency) ------------------------------
+// A static log-frequency spectrogram of the selected stem, drawn below the
+// waveform. Pure canvas + a small radix-2 FFT — no extra dependencies.
+let spectroAudioCtx = null;
+const spectroCache = new Map();   // stem url -> computed spectrogram
+let spectroToken = 0;             // guards against stale async draws
+
+function fftInPlace(re, im) {
+  const n = re.length;
+  for (let i = 1, j = 0; i < n; i++) {
+    let bit = n >> 1;
+    for (; j & bit; bit >>= 1) j ^= bit;
+    j ^= bit;
+    if (i < j) {
+      let t = re[i]; re[i] = re[j]; re[j] = t;
+      t = im[i]; im[i] = im[j]; im[j] = t;
+    }
+  }
+  for (let len = 2; len <= n; len <<= 1) {
+    const ang = (-2 * Math.PI) / len;
+    const wRe = Math.cos(ang), wIm = Math.sin(ang);
+    const half = len >> 1;
+    for (let i = 0; i < n; i += len) {
+      let cRe = 1, cIm = 0;
+      for (let j = 0; j < half; j++) {
+        const a = i + j, b = a + half;
+        const tRe = cRe * re[b] - cIm * im[b];
+        const tIm = cRe * im[b] + cIm * re[b];
+        re[b] = re[a] - tRe; im[b] = im[a] - tIm;
+        re[a] += tRe; im[a] += tIm;
+        const nRe = cRe * wRe - cIm * wIm;
+        cIm = cRe * wIm + cIm * wRe;
+        cRe = nRe;
+      }
+    }
+  }
+}
+
+function computeSpectrogram(audio) {
+  const N = 2048;
+  const ch0 = audio.getChannelData(0);
+  const ch1 = audio.numberOfChannels > 1 ? audio.getChannelData(1) : null;
+  const len = ch0.length;
+  const cols = Math.max(64, Math.min(800, Math.floor(len / 640)));
+  const hop = Math.max(256, Math.floor(len / cols));
+  const ROWS = 72;
+  const fMin = 40;
+  const fMax = Math.min(16000, audio.sampleRate / 2);
+  const binHz = audio.sampleRate / N;
+  const edges = [];
+  for (let r = 0; r <= ROWS; r++) edges.push(fMin * Math.pow(fMax / fMin, r / ROWS));
+  const data = new Float32Array(cols * ROWS);
+  const win = new Float32Array(N);
+  for (let i = 0; i < N; i++) win[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (N - 1));
+  const re = new Float32Array(N), im = new Float32Array(N);
+  let gMin = Infinity, gMax = -Infinity;
+  for (let c = 0; c < cols; c++) {
+    const off = c * hop;
+    for (let i = 0; i < N; i++) {
+      const idx = off + i;
+      const s = idx < len ? (ch1 ? (ch0[idx] + ch1[idx]) * 0.5 : ch0[idx]) : 0;
+      re[i] = s * win[i];
+      im[i] = 0;
+    }
+    fftInPlace(re, im);
+    for (let r = 0; r < ROWS; r++) {
+      const lo = Math.max(1, Math.round(edges[r] / binHz));
+      const hi = Math.max(lo + 1, Math.min(N >> 1, Math.round(edges[r + 1] / binHz)));
+      let m = 0;
+      for (let b = lo; b < hi; b++) {
+        const mag = Math.hypot(re[b], im[b]);
+        if (mag > m) m = mag;
+      }
+      const db = 20 * Math.log10(m + 1e-9);
+      data[c * ROWS + r] = db;
+      if (db < gMin) gMin = db;
+      if (db > gMax) gMax = db;
+    }
+  }
+  return { cols, rows: ROWS, data, min: gMin, max: gMax };
+}
+
+function spectroColor(v) {
+  // dark → teal → pale (the mscbox palette)
+  v = Math.max(0, Math.min(1, v));
+  let r, g, b;
+  if (v < 0.6) {
+    const t = v / 0.6;
+    r = Math.round(11 + t * (0 - 11));
+    g = Math.round(14 + t * (148 - 14));
+    b = Math.round(18 + t * (170 - 18));
+  } else {
+    const t = (v - 0.6) / 0.4;
+    r = Math.round(0 + t * 232);
+    g = Math.round(148 + t * (244 - 148));
+    b = Math.round(170 + t * (246 - 170));
+  }
+  return `rgb(${r},${g},${b})`;
+}
+
+function renderSpectroCanvas(canvas, spec) {
+  const ctx = canvas.getContext("2d");
+  const W = canvas.width, H = canvas.height;
+  ctx.fillStyle = "#0b0e12";
+  ctx.fillRect(0, 0, W, H);
+  const span = Math.max(1e-6, spec.max - spec.min);
+  const colW = W / spec.cols;
+  const rowH = H / spec.rows;
+  for (let c = 0; c < spec.cols; c++) {
+    for (let r = 0; r < spec.rows; r++) {
+      const v = (spec.data[c * spec.rows + r] - spec.min) / span;
+      ctx.fillStyle = spectroColor(v);
+      ctx.fillRect(c * colW, H - (r + 1) * rowH, Math.ceil(colW), Math.ceil(rowH));
+    }
+  }
+}
+
+async function drawSpectrogram(url) {
+  const canvas = $("#stems-spectro");
+  if (!canvas) return;
+  const token = ++spectroToken;
+  canvas.hidden = false;
+  try {
+    if (!spectroAudioCtx) {
+      spectroAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    }
+    let spec = spectroCache.get(url);
+    if (!spec) {
+      const res = await fetch(url);
+      const arr = await res.arrayBuffer();
+      const audio = await spectroAudioCtx.decodeAudioData(arr);
+      spec = computeSpectrogram(audio);
+      spectroCache.set(url, spec);
+    }
+    if (token !== spectroToken) return;   // user moved on to another stem
+    renderSpectroCanvas(canvas, spec);
+  } catch {
+    if (token === spectroToken) canvas.hidden = true;
+  }
 }
 
 function loadStemIntoPlayer(stem, autoplay) {
@@ -1103,6 +1314,7 @@ function loadStemIntoPlayer(stem, autoplay) {
   stemsWs.on("play", () => { $("#stems-play").textContent = "⏸"; });
   stemsWs.on("pause", () => { $("#stems-play").textContent = "▶"; });
   stemsWs.on("finish", () => { $("#stems-play").textContent = "▶"; });
+  drawSpectrogram(stem.url);
 }
 
 function renderStemsModal(entry) {
@@ -1113,17 +1325,6 @@ function renderStemsModal(entry) {
   $("#stems-modal-title").textContent = `Stems — ${base.slice(0, 46)}`;
   $("#stems-modal-sub").textContent =
     `separated with ${entry.model} · ${entry.stems.length} stems · data/stems/${entry.name}/`;
-  // restore saved separation settings into the controls
-  const savedModel = localStorage.getItem(STEM_MODEL_KEY);
-  if (savedModel) $("#stem-model").value = savedModel;
-  const savedOverlap = parseFloat(localStorage.getItem(STEM_OVERLAP_KEY));
-  if (!Number.isNaN(savedOverlap)) {
-    $("#stem-overlap").value = savedOverlap;
-    $("#stem-overlap-label").textContent = `(+${savedOverlap.toFixed(2)})`;
-  }
-  const savedQuality = localStorage.getItem(STEM_QUALITY_KEY);
-  if (savedQuality) $("#stem-quality").value = savedQuality;
-  updateStemSettingsUI();
   stemsMsg("");
   destroyStemsPlayer();
   const body = $("#stems-modal-body");
@@ -1195,18 +1396,6 @@ $("#stems-modal-open").addEventListener("click", async () => {
 $("#stems-play").addEventListener("click", () => {
   if (stemsWs) stemsWs.playPause();
 });
-$("#stem-model").addEventListener("change", (e) => {
-  localStorage.setItem(STEM_MODEL_KEY, e.target.value);
-  updateStemSettingsUI();
-});
-$("#stem-quality").addEventListener("change", (e) => {
-  localStorage.setItem(STEM_QUALITY_KEY, e.target.value);
-});
-$("#stem-overlap").addEventListener("input", (e) => {
-  const v = parseFloat(e.target.value);
-  $("#stem-overlap-label").textContent = `(+${v.toFixed(2)})`;
-  localStorage.setItem(STEM_OVERLAP_KEY, String(v));
-});
 $("#stems-modal-copy").addEventListener("click", () => {
   if (!stemsEntryDir) return;
   navigator.clipboard.writeText(stemsEntryDir)
@@ -1215,17 +1404,22 @@ $("#stems-modal-copy").addEventListener("click", () => {
 });
 $("#stems-modal-resplit").addEventListener("click", async () => {
   if (!stemsEntry) return;
-  const settings = stemsSettings();
-  stemsMsg("re-splitting…");
-  try {
-    await runStemSplitJob(stemsEntry.source || stemsEntry.name + ".wav", settings);
-    const fresh = (await fetchStemsList()).find((e) => e.name === stemsEntry.name);
-    if (fresh) renderStemsModal(fresh);
-    refreshStemIcons();
-    stemsMsg("✓ re-split done");
-  } catch (e) {
-    stemsMsg(`re-split failed: ${e.message}`);
-  }
+  const entry = stemsEntry;
+  await openSepModal(entry.source || entry.name + ".wav",
+    `Re-split “${entry.name}” — overwrites the existing stems`,
+    async (source, settings) => {
+      stemsMsg("re-splitting…");
+      try {
+        await runStemSplitJob(source, settings);
+        const fresh = (await fetchStemsList()).find((e) => e.name === entry.name);
+        if (fresh) renderStemsModal(fresh);
+        refreshStemIcons();
+        if (currentTab === "stems") loadStemsTab();
+        stemsMsg("✓ re-split done");
+      } catch (e) {
+        stemsMsg(`re-split failed: ${e.message}`);
+      }
+    }, "↻ Re-split");
 });
 $("#stems-modal-delete").addEventListener("click", async () => {
   if (!stemsEntry) return;
@@ -1239,6 +1433,218 @@ $("#stems-modal-delete").addEventListener("click", async () => {
   }
   closeStemsModal();
   refreshStemIcons();
+});
+
+// ---------- stems tab: every split on disk, filter by stem type, ----------
+// ---------- pick training material for the (future) stem-training flow -----
+let stemsTabFilter = "";    // "" = show all splits
+let stemsTabData = [];      // last fetchStemsList() result
+
+async function loadStemsTab() {
+  const list = $("#stems-tab-list");
+  try {
+    stemsTabData = await fetchStemsList();
+  } catch (e) {
+    list.innerHTML = `<p class="muted">could not load the stems list: ${e.message}</p>`;
+    return;
+  }
+  renderStemsTab();
+}
+
+function updateStemsStats() {
+  const totalStems = stemsTabData.reduce((n, e) => n + e.stems.length, 0);
+  const selected = stemsTabData.reduce((n, e) => n + (e.training || []).length, 0);
+  $("#stems-tab-stats").textContent =
+    `${stemsTabData.length} split${stemsTabData.length === 1 ? "" : "s"} · ` +
+    `${totalStems} stem${totalStems === 1 ? "" : "s"} · ${selected} marked for training`;
+  $("#stems-select-info").textContent = stemsTabFilter
+    ? `tick a stem to mark that split's "${stemsTabFilter}" as training material`
+    : "filter by a stem type to tick stems, or open a split";
+}
+
+function renderStemsTab() {
+  const list = $("#stems-tab-list");
+  list.innerHTML = "";
+  updateStemsStats();
+  if (!stemsTabData.length) {
+    list.innerHTML = `<p class="muted">No stem splits yet — use the ✂ button on a library track or a generation.</p>`;
+    return;
+  }
+  const visible = stemsTabData.filter((e) =>
+    !stemsTabFilter || e.stems.some((s) => s.name === stemsTabFilter));
+  if (!visible.length) {
+    list.innerHTML = `<p class="muted">No splits contain a “${stemsTabFilter}” stem.</p>`;
+    return;
+  }
+  for (const entry of visible) list.appendChild(stemSplitRow(entry));
+}
+
+function stemSplitRow(entry) {
+  const row = document.createElement("div");
+  row.className = "stem-split-row";
+  const training = new Set(entry.training || []);
+
+  const info = document.createElement("div");
+  info.className = "stem-split-info";
+  const title = document.createElement("div");
+  title.className = "stem-split-title";
+  title.textContent = String(entry.source || entry.name).split(/[\\/]/).pop()
+    .replace(/\.wav$/i, "").slice(0, 60);
+  title.title = entry.source || entry.name;
+  const meta = document.createElement("div");
+  meta.className = "muted small";
+  const when = entry.created_at
+    ? new Date(entry.created_at * 1000).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" })
+    : "";
+  meta.textContent = [entry.model, when, `${entry.stems.length} stems`].filter(Boolean).join(" · ");
+  info.append(title, meta);
+  row.appendChild(info);
+
+  const chips = document.createElement("div");
+  chips.className = "stem-split-chips";
+  for (const s of entry.stems) {
+    const chip = document.createElement("span");
+    chip.className = "chip stem-chip" + (training.has(s.name) ? " selected" : "");
+    if (stemsTabFilter && s.name === stemsTabFilter) {
+      const cb = document.createElement("input");
+      cb.type = "checkbox";
+      cb.checked = training.has(s.name);
+      cb.title = `Mark this ${s.name} stem as training material`;
+      cb.addEventListener("change", () => toggleStemTraining(entry, s.name, cb.checked, chip));
+      chip.appendChild(cb);
+    }
+    const lbl = document.createElement("span");
+    lbl.textContent = s.name;
+    lbl.title = "Open in the stems player";
+    lbl.addEventListener("click", () => renderStemsModal(entry));
+    chip.appendChild(lbl);
+    chips.appendChild(chip);
+  }
+  row.appendChild(chips);
+
+  const acts = document.createElement("div");
+  acts.className = "stem-split-acts";
+  const mk = (txt, tip, fn, cls) => {
+    const b = document.createElement("button");
+    b.className = "icon-btn" + (cls ? " " + cls : "");
+    b.textContent = txt;
+    b.title = tip;
+    b.addEventListener("click", fn);
+    return b;
+  };
+  acts.appendChild(mk("🎚", "Open the stems player", () => renderStemsModal(entry)));
+  acts.appendChild(mk("↻", "Re-split — opens the split dialog with your defaults", () => resplitStemEntry(entry)));
+  acts.appendChild(mk("📂", "Open the stems folder on the machine running mscbox", () => revealStemsPath(entry.path)));
+  acts.appendChild(mk("🗑", "Delete these stems from disk (the source audio stays)", () => deleteStemEntry(entry), "danger"));
+  row.appendChild(acts);
+  return row;
+}
+
+async function toggleStemTraining(entry, stem, include, chip) {
+  try {
+    const res = await fetch(`/api/stems/${encodeURIComponent(entry.name)}/training`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ stem, include }),
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    entry.training = (await res.json()).training || [];
+    if (chip) chip.classList.toggle("selected", include);
+    updateStemsStats();
+  } catch (e) {
+    if (chip) chip.classList.toggle("selected", !include);   // revert
+    $("#stems-select-info").textContent = `could not update: ${e.message}`;
+  }
+}
+
+async function resplitStemEntry(entry) {
+  await openSepModal(entry.source || entry.name + ".wav",
+    `Re-split “${entry.name}” — overwrites the existing stems`,
+    async (source, settings) => {
+      $("#stems-tab-stats").textContent = "re-splitting…";
+      try {
+        await runStemSplitJob(source, settings, (m) => { $("#stems-tab-stats").textContent = m; });
+        await loadStemsTab();
+        refreshStemIcons();
+      } catch (e) {
+        $("#stems-tab-stats").textContent = `re-split failed: ${e.message}`;
+      }
+    }, "↻ Re-split");
+}
+
+async function revealStemsPath(p) {
+  try {
+    const res = await fetch("/api/reveal", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ path: p }),
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+  } catch (e) {
+    $("#stems-tab-stats").textContent =
+      `could not open folder: ${e.message} — on remote setups this opens on the mscbox host`;
+  }
+}
+
+async function deleteStemEntry(entry) {
+  if (!confirm(`Delete the stems for “${entry.name}”?\n` +
+    `The wav files in data/stems/${entry.name}/ will be removed. The source audio is kept.`)) return;
+  try {
+    const res = await fetch(`/api/stems/${encodeURIComponent(entry.name)}`, { method: "DELETE" });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    stemsTabData = stemsTabData.filter((e) => e.name !== entry.name);
+    renderStemsTab();
+    refreshStemIcons();
+  } catch (e) {
+    $("#stems-tab-stats").textContent = `delete failed: ${e.message}`;
+  }
+}
+
+// stem-type filter chips
+for (const b of document.querySelectorAll("#stem-type-filter button")) {
+  b.addEventListener("click", () => {
+    for (const x of document.querySelectorAll("#stem-type-filter button")) {
+      x.classList.toggle("active", x === b);
+    }
+    stemsTabFilter = b.dataset.type || "";
+    renderStemsTab();
+  });
+}
+
+$("#btn-stems-select-all").addEventListener("click", async () => {
+  if (!stemsTabFilter) {
+    $("#stems-select-info").textContent = "pick a stem type first, then select all";
+    return;
+  }
+  const visible = stemsTabData.filter((e) => e.stems.some((s) => s.name === stemsTabFilter));
+  for (const entry of visible) {
+    try {
+      await fetch(`/api/stems/${encodeURIComponent(entry.name)}/training`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ stem: stemsTabFilter, include: true }),
+      });
+      const tr = entry.training || [];
+      if (!tr.includes(stemsTabFilter)) entry.training = [...tr, stemsTabFilter];
+    } catch { /* keep going; stats reflect reality below */ }
+  }
+  renderStemsTab();
+});
+
+$("#btn-stems-clear-selection").addEventListener("click", async () => {
+  for (const entry of stemsTabData) {
+    for (const stem of [...(entry.training || [])]) {
+      try {
+        await fetch(`/api/stems/${encodeURIComponent(entry.name)}/training`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ stem, include: false }),
+        });
+      } catch { /* best effort */ }
+    }
+    entry.training = [];
+  }
+  renderStemsTab();
 });
 
 // update the ✂/🎚 icon on every stem button (history + library rows) based
@@ -1411,30 +1817,33 @@ $("#btn-combine").addEventListener("click", async () => {
   }
 });
 
-// ✂ on a generation: open the stems player if already split, otherwise
-// split (job with live progress) and open the player when it lands
+// ✂ on a generation: open the stems player if already split, otherwise open
+// the split-settings dialog and split (job with live progress) on confirm
 async function splitStems(h) {
   const status = $("#gen-status");
   const stemName = (h.file_name || "").replace(/\.wav$/i, "");
   try {
     const entry = (await fetchStemsList()).find((e) => e.name === stemName);
     if (entry) { renderStemsModal(entry); return; }
-    status.textContent = `splitting “${(h.prompt || h.file_name || "clip").slice(0, 50)}” into stems…`;
-    const settings = {
-      model: localStorage.getItem(STEM_MODEL_KEY) || "htdemucs",
-      overlap: parseFloat(localStorage.getItem(STEM_OVERLAP_KEY) ?? "0.5"),
-      quality: localStorage.getItem(STEM_QUALITY_KEY) || "high",
-    };
-    await runStemSplitJob(h.file_name, settings);
-    const fresh = (await fetchStemsList()).find((e) => e.name === stemName);
-    refreshStemIcons();
-    if (fresh) {
-      status.textContent =
-        `✓ stems saved: ${fresh.stems.map((s) => s.name).join(", ")} — data/stems/${stemName}/`;
-      renderStemsModal(fresh);
-    } else {
-      status.textContent = "✓ stems saved — but they didn't appear in the list";
-    }
+    await openSepModal(h.file_name, `Split “${(h.prompt || h.file_name || "clip").slice(0, 50)}” into stems`,
+      async (source, settings) => {
+        status.textContent = `splitting “${(h.prompt || h.file_name || "clip").slice(0, 50)}” into stems…`;
+        try {
+          await runStemSplitJob(source, settings, status);
+          const fresh = (await fetchStemsList()).find((e) => e.name === stemName);
+          refreshStemIcons();
+          if (currentTab === "stems") loadStemsTab();
+          if (fresh) {
+            status.textContent =
+              `✓ stems saved: ${fresh.stems.map((s) => s.name).join(", ")} — data/stems/${stemName}/`;
+            renderStemsModal(fresh);
+          } else {
+            status.textContent = "✓ stems saved — but they didn't appear in the list";
+          }
+        } catch (e) {
+          status.textContent = `stem split failed: ${e.message}`;
+        }
+      });
   } catch (e) {
     status.textContent = `stem split failed: ${e.message}`;
   }
@@ -1912,7 +2321,7 @@ applyTrainEngineUI();
 
 // ---------- tabs (each tab is its own page via URL hash) ------------------------
 
-const TABS = ["library", "train", "generate", "settings"];
+const TABS = ["library", "stems", "train", "generate", "settings"];
 let currentTab = null;
 
 function showTab(name, pushHash = true) {
@@ -1926,6 +2335,7 @@ function showTab(name, pushHash = true) {
     history.replaceState(null, "", `#/${name}`);
   }
   document.title = `${name} · mscbox`;
+  if (name === "stems") { loadStemsTab(); }
   if (name === "train") { loadAdapters(); loadStatus(); initTrainBase(); }
   if (name === "generate") { loadAdapters(); loadHistory(); buildPromptChips(); }
   if (name === "settings") { loadSettings(); loadStatus(); }
@@ -1981,6 +2391,15 @@ async function loadSettings() {
     $("#set-base").value = appSettings.base_model || "small";
     updateBaseHelp();
     initTrainBase();
+    const sm = $("#set-sep-model");
+    if (sm) {
+      sm.value = appSettings.sep_model || "htdemucs";
+      $("#set-sep-quality").value = appSettings.sep_quality || "high";
+      const ov = typeof appSettings.sep_overlap === "number" ? appSettings.sep_overlap : 0.5;
+      $("#set-sep-overlap").value = ov;
+      $("#set-sep-overlap-label").textContent = ov.toFixed(2);
+      updateSepSettingsUI();
+    }
     const md = $("#set-model-dir");
     if (md) md.value = appSettings.model_dir || "";
     const tok = $("#hf-token");
@@ -1997,6 +2416,42 @@ async function loadSettings() {
     });
   } catch { /* offline */ }
 }
+
+// ---------- settings: stem separation defaults ---------------------------------
+
+function updateSepSettingsUI() {
+  const m = $("#set-sep-model").value;
+  const fission = m.startsWith("fission-");
+  $("#set-sep-quality-row").hidden = !fission;
+  $("#set-sep-overlap-row").hidden = fission;
+  $("#set-sep-model-help").textContent = SEP_MODEL_INFO[m] || "";
+}
+
+$("#set-sep-model").addEventListener("change", updateSepSettingsUI);
+$("#set-sep-overlap").addEventListener("input", (e) => {
+  $("#set-sep-overlap-label").textContent = parseFloat(e.target.value).toFixed(2);
+});
+$("#btn-save-sep").addEventListener("click", async () => {
+  const st = $("#set-sep-status");
+  st.textContent = "saving…";
+  try {
+    const res = await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        sep_model: $("#set-sep-model").value,
+        sep_quality: $("#set-sep-quality").value,
+        sep_overlap: parseFloat($("#set-sep-overlap").value),
+      }),
+    });
+    if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
+    appSettings = { ...appSettings, ...(await res.json()) };
+    sepDefaults = null;   // refresh the split-dialog cache
+    st.textContent = "✓ separation defaults saved — new splits open with these";
+  } catch (e) {
+    st.textContent = `save failed: ${e.message}`;
+  }
+});
 
 // ---------- settings: downloaded models & model folder -------------------------
 

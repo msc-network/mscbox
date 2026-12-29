@@ -439,17 +439,6 @@ button.danger:hover { border-color: #f7768e; color: #f7768e; }
 .stem-row.active { background: rgba(0, 148, 170, .14); border-radius: 6px; }
 #stems-msg { flex: 1; text-align: left; align-self: center; }
 
-/* separation settings inside the stems modal */
-#stems-settings { margin: 0 16px 8px; }
-#stems-settings .adv-grid { flex-direction: column; gap: 12px; }
-#stems-settings .adv-grid label { min-width: 0; }
-#stems-settings select {
-  display: block; width: 100%; margin-top: 4px;
-  background: var(--bg); border: 1px solid var(--border); color: var(--text);
-  padding: 7px 10px; border-radius: 6px; font-size: 13px;
-}
-#stems-settings select:focus { border-color: var(--accent); outline: none; }
-#stems-settings input[type="range"] { margin-top: 6px; }
 
 /* combine tray */
 .combine-tray {
@@ -473,3 +462,61 @@ button.danger:hover { border-color: #f7768e; color: #f7768e; }
   font-weight: 600; padding: 5px 12px; border-radius: 6px; cursor: pointer; font-size: 12.5px;
 }
 #btn-combine:hover { filter: brightness(1.1); }
+
+/* ---- stems tab: split rows, stem chips, training selection ------------ */
+.stems-list { display: flex; flex-direction: column; gap: 8px; }
+.stem-split-row {
+  display: grid; grid-template-columns: minmax(180px, 1.2fr) 2fr auto;
+  align-items: center; gap: 14px;
+  background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+  padding: 10px 14px;
+}
+@media (max-width: 900px) {
+  .stem-split-row { grid-template-columns: 1fr; gap: 8px; }
+}
+.stem-split-info { min-width: 0; }
+.stem-split-title {
+  font-size: 13.5px; font-weight: 600; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.stem-split-chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip.stem-chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  text-transform: capitalize; cursor: pointer; user-select: none;
+}
+.chip.stem-chip input[type="checkbox"] {
+  accent-color: var(--accent); cursor: pointer; margin: 0;
+}
+.chip.stem-chip.selected {
+  border-color: var(--accent); color: var(--accent);
+  background: rgba(0, 148, 170, .10);
+}
+.chip.stem-chip.selected:hover { background: rgba(0, 148, 170, .18); }
+.stem-split-acts { display: flex; gap: 4px; justify-content: flex-end; }
+
+/* spectrogram inside the stems modal */
+#stems-spectro {
+  display: block; width: 100%; margin-top: 8px;
+  border: 1px solid var(--border); border-radius: 6px;
+  background: #0b0e12;
+}
+#stems-spectro[hidden] { display: none; }
+
+/* split-settings dialog form — single stacked column */
+.sep-form {
+  display: flex; flex-direction: column; gap: 14px;
+  padding: 4px 16px 12px;
+}
+.sep-form label {
+  display: flex; flex-direction: column; gap: 5px;
+  color: var(--muted); font-size: 12.5px;
+}
+.sep-form label[hidden] { display: none; }
+.sep-form select {
+  background: var(--bg); border: 1px solid var(--border); color: var(--text);
+  padding: 7px 10px; border-radius: 6px; font-size: 13.5px;
+}
+.sep-form select:focus { border-color: var(--accent); outline: none; }
+.sep-form input[type="range"] { width: 100%; accent-color: var(--accent); }
+.sep-form p { margin: 0; }
+#sep-msg { margin-right: auto; align-self: center; }

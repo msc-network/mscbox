@@ -40,6 +40,7 @@
 
 <nav>
   <a href="#/library"><button id="tab-library" class="tab active">Library &amp; Captions</button></a>
+  <a href="#/stems"><button id="tab-stems" class="tab">Stems</button></a>
   <a href="#/train"><button id="tab-train" class="tab">Train</button></a>
   <a href="#/generate"><button id="tab-generate" class="tab">Generate</button></a>
   <a href="#/settings"><button id="tab-settings" class="tab">Settings</button></a>
@@ -83,6 +84,33 @@
       </tr></thead>
       <tbody id="track-body"></tbody>
     </table>
+  </section>
+
+  <!-- Stem library view — every split on disk, filter by stem type, pick training material -->
+  <section id="view-stems" hidden>
+    <div class="toolbar-panel">
+      <div class="toolbar">
+        <span class="toolbar-label" aria-hidden="true">Stem type</span>
+        <div class="seg" id="stem-type-filter" role="group" aria-label="Filter splits by stem type">
+          <button data-type="" class="active" title="Show every split">All</button>
+          <button data-type="vocals" title="Only splits that contain a vocals stem">Vocals</button>
+          <button data-type="drums" title="Only splits that contain a drums stem">Drums</button>
+          <button data-type="bass" title="Only splits that contain a bass stem">Bass</button>
+          <button data-type="other" title="Only splits that contain an other stem">Other</button>
+          <button data-type="reverb" title="Only splits that contain a reverb stem (dereverb splits)">Reverb</button>
+        </div>
+        <span id="stems-tab-stats" class="muted"></span>
+      </div>
+      <div class="toolbar" id="stems-select-row">
+        <span class="toolbar-label" aria-hidden="true">Training</span>
+        <span id="stems-select-info" class="muted small">tick stems to mark them as training material</span>
+        <button id="btn-stems-select-all" type="button" title="Mark the filtered stem of every visible split for training">Select all visible</button>
+        <button id="btn-stems-clear-selection" type="button" title="Unmark every stem of every split">Clear selection</button>
+      </div>
+    </div>
+    <div id="stems-tab-list" class="stems-list">
+      <p class="muted">No stem splits yet — use the ✂ button on a library track or a generation.</p>
+    </div>
   </section>
 
   <!-- Training / adapter library view -->
@@ -286,6 +314,7 @@
         <p class="muted small">Preferences are stored on the server and used as defaults across the app.</p>
         <nav class="settings-nav">
           <a href="#settings-models">Model settings</a>
+          <a href="#settings-separation">Stem separation</a>
           <a href="#settings-downloads">Downloaded models</a>
           <a href="#settings-engines">Engines</a>
           <a href="#settings-discover">Discover models</a>
@@ -314,6 +343,38 @@
             </select>
             <p class="muted small" id="set-capengine-help"></p>
           </div>
+        </section>
+
+        <section id="settings-separation" class="settings-group">
+          <h3>Stem separation</h3>
+          <p class="muted small">Global defaults for every stem split. The split dialog can still tweak these per split — these are what it opens with.</p>
+          <div class="settings-field">
+            <label for="set-sep-model">Separation model</label>
+            <select id="set-sep-model" class="settings-select" title="htdemucs: 4 stems. htdemucs_6s: 6 stems (+guitar, piano). htdemucs_ft: fine-tuned 4-stem variant. mdx_extra_q: 2-stem vocal separation. Stem Fission: Meta's SOTA separation model — Large for quality, Small for speed, Dereverb to split a vocal into dry + reverb.">
+              <option value="htdemucs">htdemucs — 4 stems (default)</option>
+              <option value="htdemucs_6s">htdemucs_6s — 6 stems (+ guitar, piano)</option>
+              <option value="htdemucs_ft">htdemucs_ft — 4 stems, fine-tuned</option>
+              <option value="mdx_extra_q">mdx_extra_q — 2 stems (vocals / no vocals)</option>
+              <option value="fission-large">Stem Fission Large — SOTA quality</option>
+              <option value="fission-small">Stem Fission Small — fast (~40× faster)</option>
+              <option value="fission-dereverb">Stem Fission Dereverb — vocal → dry + reverb</option>
+            </select>
+            <p class="muted small" id="set-sep-model-help"></p>
+          </div>
+          <div class="settings-field" id="set-sep-quality-row">
+            <label for="set-sep-quality">Quality <span class="muted">(Stem Fission models)</span></label>
+            <select id="set-sep-quality" class="settings-select" title="Stem Fission quality: medium is fastest; high/highest add refinement passes and more overlap coverage for better seams at increasing cost.">
+              <option value="medium">medium — fastest</option>
+              <option value="high">high</option>
+              <option value="highest">highest — slowest, best</option>
+            </select>
+          </div>
+          <div class="settings-field" id="set-sep-overlap-row">
+            <label for="set-sep-overlap">Segment overlap <span class="muted">(demucs models)</span> <span id="set-sep-overlap-label">0.50</span></label>
+            <input id="set-sep-overlap" type="range" min="0" max="0.9" step="0.05" value="0.5" title="Crossfade fraction between processed segments — higher is smoother at the seams but slower">
+          </div>
+          <button id="btn-save-sep" class="settings-btn primary" type="button">Save separation defaults</button>
+          <p class="muted small" id="set-sep-status"></p>
         </section>
 
         <section id="settings-downloads" class="settings-group">
@@ -409,40 +470,55 @@
         <button id="stems-play" class="icon-btn" title="Play / pause">▶</button>
         <span id="stems-time" class="muted small">0:00 / 0:00</span>
       </div>
+      <canvas id="stems-spectro" width="1200" height="150" hidden title="Log-frequency spectrogram of the selected stem"></canvas>
     </div>
     <div id="stems-modal-body" class="modal-body"></div>
-    <details class="advanced" id="stems-settings">
-      <summary>Separation settings <span class="muted small">— used for the next split / re-split</span></summary>
-      <div class="adv-grid">
-        <label>Model
-          <select id="stem-model" title="htdemucs: 4 stems. htdemucs_6s: 6 stems (+guitar, piano). htdemucs_ft: fine-tuned 4-stem variant. mdx_extra_q: 2-stem vocal separation. Stem Fission: Meta's SOTA separation model — Large for quality, Small for speed, Dereverb to split a vocal into dry + reverb.">
-            <option value="htdemucs">htdemucs — 4 stems (default)</option>
-            <option value="htdemucs_6s">htdemucs_6s — 6 stems (+ guitar, piano)</option>
-            <option value="htdemucs_ft">htdemucs_ft — 4 stems, fine-tuned</option>
-            <option value="mdx_extra_q">mdx_extra_q — 2 stems (vocals / no vocals)</option>
-            <option value="fission-large">Stem Fission Large — SOTA quality (downloads on first use)</option>
-            <option value="fission-small">Stem Fission Small — fast (~40× faster)</option>
-            <option value="fission-dereverb">Stem Fission Dereverb — vocal → dry + reverb</option>
-          </select>
-        </label>
-        <label id="stem-quality-row" hidden>Quality
-          <select id="stem-quality" title="Stem Fission quality: medium is fastest; high/highest add refinement passes and more overlap coverage for better seams at increasing cost. (Large only refines on high/highest.)">
-            <option value="medium">medium — fastest</option>
-            <option value="high" selected>high</option>
-            <option value="highest">highest — slowest, best</option>
-          </select>
-        </label>
-        <label id="stem-overlap-row">Segment overlap <span id="stem-overlap-label">0.50</span>
-          <input id="stem-overlap" type="range" min="0" max="0.9" step="0.05" value="0.5" title="Crossfade fraction between processed segments — higher is smoother at the seams but slower. (demucs models only — Stem Fission derives overlap from Quality.)">
-        </label>
-      </div>
-    </details>
     <div class="modal-foot">
       <span id="stems-msg" class="muted small"></span>
       <button id="stems-modal-copy" title="Copy the stems folder path to the clipboard">📋 Copy path</button>
-      <button id="stems-modal-resplit" title="Re-run the separation with the settings above (overwrites existing stems)">↻ Re-split</button>
+      <button id="stems-modal-resplit" title="Re-run the separation — opens the split dialog pre-filled with your defaults (overwrites existing stems)">↻ Re-split</button>
       <button id="stems-modal-delete" class="danger" title="Delete these stems from disk">🗑 Delete</button>
       <button id="stems-modal-open" title="Open the stems folder in your file manager (on the machine running mscbox)">📂 Open folder</button>
+    </div>
+  </div>
+</div>
+
+<!-- Split settings dialog — accept the global defaults or tweak for this split -->
+<div id="sep-modal" class="modal" hidden>
+  <div class="modal-panel" style="max-width:480px">
+    <div class="modal-head">
+      <h3 id="sep-modal-title">✂ Split into stems</h3>
+      <button id="sep-modal-close" class="icon-btn" title="Close">✕</button>
+    </div>
+    <div id="sep-modal-sub" class="modal-sub muted small"></div>
+    <div class="sep-form">
+      <label>Separation model
+        <select id="sep-model" title="htdemucs: 4 stems. htdemucs_6s: 6 stems (+guitar, piano). htdemucs_ft: fine-tuned 4-stem variant. mdx_extra_q: 2-stem vocal separation. Stem Fission: Meta's SOTA separation model — Large for quality, Small for speed, Dereverb to split a vocal into dry + reverb.">
+          <option value="htdemucs">htdemucs — 4 stems (default)</option>
+          <option value="htdemucs_6s">htdemucs_6s — 6 stems (+ guitar, piano)</option>
+          <option value="htdemucs_ft">htdemucs_ft — 4 stems, fine-tuned</option>
+          <option value="mdx_extra_q">mdx_extra_q — 2 stems (vocals / no vocals)</option>
+          <option value="fission-large">Stem Fission Large — SOTA quality</option>
+          <option value="fission-small">Stem Fission Small — fast (~40× faster)</option>
+          <option value="fission-dereverb">Stem Fission Dereverb — vocal → dry + reverb</option>
+        </select>
+      </label>
+      <label id="sep-quality-row" hidden>Quality
+        <select id="sep-quality" title="Stem Fission quality: medium is fastest; high/highest add refinement passes and more overlap coverage for better seams at increasing cost.">
+          <option value="medium">medium — fastest</option>
+          <option value="high" selected>high</option>
+          <option value="highest">highest — slowest, best</option>
+        </select>
+      </label>
+      <label id="sep-overlap-row">Segment overlap <span id="sep-overlap-label">0.50</span>
+        <input id="sep-overlap" type="range" min="0" max="0.9" step="0.05" value="0.5" title="Crossfade fraction between processed segments — higher is smoother at the seams but slower. (demucs models only — Stem Fission derives overlap from Quality.)">
+      </label>
+      <p class="muted small">These are your defaults from <strong>Settings → Stem separation</strong> — tweaking here affects this split only. First use of a Stem Fission model downloads its weights.</p>
+    </div>
+    <div class="modal-foot">
+      <span id="sep-msg" class="muted small"></span>
+      <button id="sep-cancel" type="button">Cancel</button>
+      <button id="sep-go" class="primary" type="button">✂ Split</button>
     </div>
   </div>
 </div>

@@ -49,10 +49,11 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
   <div class="toc-title" style="margin-top:20px">Stems &amp; Combine</div>
   <a href="#what-stems-are">What stems are (and why)</a>
   <a href="#splitting">Splitting clips &amp; tracks</a>
+  <a href="#stems-tab">The Stems tab</a>
   <a href="#stems-player">The stems player</a>
   <a href="#separation-settings">Separation settings</a>
   <a href="#combine-tray">The combine tray</a>
-  <a href="#stems-fission-next">Stem Fission <span class="badge-new">NEXT</span></a>
+  <a href="#stems-fission">Stem Fission</a>
 </aside>
 
 <main>
@@ -62,9 +63,9 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
 vocals, drums, bass and other instruments &mdash; and stitch clips back together into one
 continuous piece. Everything runs locally on your machine.</p>
 <div class="endpoint">
-<p>Separation uses <strong>demucs</strong> (Meta, MIT licence), bundled in mscbox's ML extra.
-The model weights download on first use (a few hundred MB); a 90&nbsp;second clip separates
-in seconds on an RTX 4090.</p>
+<p>Separation uses <strong>demucs</strong> or Meta's <strong>Stem Fission</strong> (both MIT
+licence), bundled in mscbox's ML extra. The model weights download on first use; a
+90&nbsp;second clip separates in seconds on an RTX 4090.</p>
 </div>
 
 <h2 id="what-stems-are">What stems are (and why)</h2>
@@ -83,20 +84,38 @@ under a different idea; a vocal hook can be kept while the backing is re-generat
 <h2 id="splitting">Splitting clips &amp; library tracks</h2>
 <div class="endpoint">
 <p>Every <strong>Recent generation</strong> row and every <strong>Library</strong> row has an
-<strong>✂</strong> button. Click it and mscbox splits that audio into stems as a background
-job with live progress &mdash; the same job flow as training and generation, so you can watch
-it work or walk away.</p>
+<strong>✂</strong> button. Clicking it opens the <strong>split dialog</strong> &mdash; pre-filled
+with your global separation defaults, tweakable for this split. Confirm and mscbox splits the
+audio as a background job with live progress &mdash; the same job flow as training and
+generation, so you can watch it work or walk away.</p>
 <ul>
 <li>Results land in <code>data/stems/&lt;name&gt;/</code> as one wav per stem
 (<code>vocals.wav</code>, <code>drums.wav</code>, <code>bass.wav</code>, <code>other.wav</code>)
 plus a <code>meta.json</code> sidecar recording the source, model and settings.</li>
 <li>Once a clip or track has stems, its ✂ turns into a 🎚 &mdash; click it to open the stems
-player instantly instead of re-splitting.</li>
+player instantly. Re-splitting from the player also goes through the split dialog.</li>
 <li>Library tracks are split in full, so a whole finished track becomes a stem set, not just
 a 30 second slice.</li>
 </ul>
 <p><strong>Note:</strong> deleting a generation removes the clip but <em>keeps its stems on
 disk</em> &mdash; delete stems explicitly from the stems player when you want the space back.</p>
+</div>
+
+<h2 id="stems-tab">The Stems tab</h2>
+<div class="endpoint">
+<p>The <strong>Stems</strong> tab is a library browser for every split on disk &mdash; every
+generation and library track you've ever separated, in one place:</p>
+<ul>
+<li><strong>Stem type filter</strong> &mdash; show only the splits containing vocals, drums,
+bass, other or reverb.</li>
+<li><strong>Training selection</strong> &mdash; pick a stem type, then tick the checkbox on each
+split's matching chip to mark that stem as training material. <em>Select all visible</em>
+marks the filtered stem on every split shown; <em>Clear selection</em> unmarks everything.
+Marked stems are the raw material for training adapters on individual elements.</li>
+<li><strong>Per-split actions</strong> &mdash; 🎚 open the stems player, ↻ re-split (opens the
+split dialog with your defaults), 📂 open the folder, 🗑 delete the stems (the source audio
+is kept).</li>
+</ul>
 </div>
 
 <h2 id="stems-player">The stems player</h2>
@@ -106,9 +125,11 @@ disk</em> &mdash; delete stems explicitly from the stems player when you want th
 <li><strong>Waveform + transport</strong> &mdash; scrub, play and pause any stem with a real
 player (wavesurfer.js, bundled for offline use), with a time readout.</li>
 <li><strong>Click a stem row</strong> to load and play it; the active row is highlighted.</li>
+<li><strong>Spectrogram</strong> &mdash; a log-frequency view of the selected stem, so you can
+see what actually landed where before you commit to using it.</li>
 <li><strong>Download</strong> any single stem wav.</li>
-<li><strong>↻ Re-split</strong> re-runs the separation with your current settings, overwriting
-the existing stems.</li>
+<li><strong>↻ Re-split</strong> re-runs the separation, overwriting the existing stems &mdash;
+via the split dialog, so you can change the model or quality first.</li>
 <li><strong>🗑 Delete</strong> removes the stems from disk.</li>
 <li><strong>📂 Open folder</strong> reveals the stems directory in your file manager (on the
 machine running mscbox), and <strong>📋 Copy path</strong> puts the path on your clipboard
@@ -118,24 +139,32 @@ machine running mscbox), and <strong>📋 Copy path</strong> puts the path on yo
 
 <h2 id="separation-settings">Separation settings</h2>
 <div class="endpoint">
-<p>The stems modal has a <em>Separation settings</em> disclosure. Both settings persist
-between sessions and apply to the next split or re-split:</p>
+<p><strong>Global defaults</strong> live in <strong>Settings → Stem separation</strong> and
+persist server-side. Every ✂ click opens the <strong>split dialog</strong> pre-filled with
+these defaults &mdash; change anything there and it applies to that split only, so you never
+have to run once and re-run to try different settings:</p>
 <ul>
-<li><strong>Model</strong> &mdash; which demucs variant to use:
+<li><strong>Model</strong> &mdash; which separator to use:
   <ul>
   <li><strong>htdemucs</strong> (default) &mdash; 4 stems: drums, bass, other, vocals.</li>
   <li><strong>htdemucs_6s</strong> &mdash; 6 stems: adds guitar and piano.</li>
   <li><strong>htdemucs_ft</strong> &mdash; the fine-tuned 4-stem variant; sometimes cleaner, always slower.</li>
   <li><strong>mdx_extra_q</strong> &mdash; 2-stem vocal separation (vocals / no-vocals); the best
   vocal isolation demucs ships.</li>
+  <li><strong>Stem Fission Large / Small / Dereverb</strong> &mdash; Meta's SOTA model, see below.</li>
   </ul>
 </li>
-<li><strong>Segment overlap</strong> (0&ndash;0.9) &mdash; how much adjacent chunks crossfade.
-Higher is smoother at segment seams but slower. The default 0.5 is a good balance.</li>
+<li><strong>Quality</strong> (Stem Fission models) &mdash; medium / high / highest: refinement
+passes and overlap coverage. Higher is cleaner at seams but slower.</li>
+<li><strong>Segment overlap</strong> (0&ndash;0.9, demucs models) &mdash; how much adjacent chunks
+crossfade. Higher is smoother at segment seams but slower. The default 0.5 is a good balance.</li>
 </ul>
-<p>The same API is scriptable: <code>POST /api/stems</code> accepts any wav path plus
-<code>model</code> and <code>overlap</code>, <code>GET /api/stems</code> lists every split on
-disk, and <code>DELETE /api/stems/&lt;name&gt;</code> removes one.</p>
+<p>The dialog shows whichever extra control fits the chosen model &mdash; Quality for Stem
+Fission, overlap for demucs. Everything is also scriptable: <code>POST /api/stems</code>
+accepts any wav path plus <code>model</code>, <code>overlap</code> or <code>quality</code>;
+<code>GET /api/stems</code> lists every split on disk; <code>DELETE /api/stems/&lt;name&gt;</code>
+removes one; and the defaults round-trip through <code>GET/POST /api/settings</code>
+(<code>sep_model</code>, <code>sep_quality</code>, <code>sep_overlap</code>).</p>
 </div>
 
 <h2 id="combine-tray">The combine tray</h2>
@@ -159,15 +188,17 @@ sidecar metadata recording its sources and crossfade &mdash; so it plays, delete
 and lists like any other clip. You can combine a combine.</p>
 </div>
 
-<h2 id="stems-fission-next">Stem Fission <span class="badge-new">NEXT</span></h2>
+<h2 id="stems-fission">Stem Fission <span class="badge-new">NEW</span></h2>
 <div class="endpoint">
 <p><a href="https://huggingface.co/facebook/stem-fission">Stem Fission</a> (Meta, MIT) is a
-new state-of-the-art separation model: human listeners rate its output quality as highly as
+state-of-the-art separation model: human listeners rate its output quality as highly as
 ground-truth stems on average. It ships a Large model (vocals/drums/bass/other, ~7&nbsp;GB
 VRAM), a Small model roughly 40&times; faster, and a bonus <strong>dereverb</strong> model
 that splits an isolated vocal into dry vocal + reverb.</p>
-<p>mscbox will offer it alongside demucs as a separation-model choice (and likely the
-default) in the next feature drop &mdash; same ✂ button, same stems player, better stems.</p>
+<p>mscbox offers it alongside demucs as a separation-model choice &mdash; same ✂ button, same
+Stems tab, better stems. Pick it in Settings → Stem separation or in any split dialog; the
+weights download automatically into mscbox's models folder on first use, and its
+<strong>Quality</strong> setting (medium / high / highest) replaces the overlap slider.</p>
 </div>
 
 <div class="endpoint" style="margin-top:56px;display:flex;justify-content:space-between;gap:16px">

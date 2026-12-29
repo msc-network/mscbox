@@ -122,6 +122,14 @@ class SettingsUpdate(BaseModel):
     model_dir: str | None = None  # optional models-folder override (empty clears)
     hf_token: str | None = None  # optional Hugging Face token (empty clears); stored locally only
     acestep_dir: str | None = None  # optional ACE-Step engine folder override (empty clears)
+    sep_model: str | None = None   # global default separation model
+    sep_quality: str | None = None  # Stem Fission quality preset (medium/high/highest)
+    sep_overlap: float | None = None  # demucs segment overlap (0-0.9)
+
+
+class StemTrainingRequest(BaseModel):
+    stem: str = Field(min_length=1, max_length=40)  # stem name, e.g. "drums"
+    include: bool = True
 
 
 class AceStepServerRequest(BaseModel):
@@ -149,7 +157,9 @@ def create_app(manifest_path: str | Path | None = None,
              "train_busy": False, "prep_busy": False, "cap_busy": False,
              "settings": {"base_model": "small", "caption_engine": "clap",
                           "model_dir": "", "hf_token": "",
-                          "hf_downloads": [], "acestep_dir": ""},
+                          "hf_downloads": [], "acestep_dir": "",
+                          "sep_model": "htdemucs", "sep_quality": "high",
+                          "sep_overlap": 0.5},
              "acestep_proc": None, "acestep_port": None}
     try:
         if settings_path.exists():
@@ -157,7 +167,9 @@ def create_app(manifest_path: str | Path | None = None,
             state["settings"].update({k: v for k, v in loaded.items()
                                       if k in ("base_model", "caption_engine",
                                                "model_dir", "hf_token",
-                                               "hf_downloads", "acestep_dir")})
+                                               "hf_downloads", "acestep_dir",
+                                               "sep_model", "sep_quality",
+                                               "sep_overlap")})
         if not isinstance(state["settings"].get("hf_downloads"), list):
             state["settings"]["hf_downloads"] = []
     except (OSError, json.JSONDecodeError):
@@ -1604,6 +1616,18 @@ def create_app(manifest_path: str | Path | None = None,
         if upd.acestep_dir is not None:
             state["settings"]["acestep_dir"] = upd.acestep_dir.strip()
             state["acestep_proc"] = None  # folder may have moved; restart on demand
+        if upd.sep_model is not None:
+            from .stems import SPLIT_MODELS, FISSION_MODELS
+            if upd.sep_model not in SPLIT_MODELS and upd.sep_model not in FISSION_MODELS:
+                raise HTTPException(422, f"unknown separation model: {upd.sep_model}")
+            state["settings"]["sep_model"] = upd.sep_model
+        if upd.sep_quality is not None:
+            from .stems import FISSION_QUALITIES
+            if upd.sep_quality not in FISSION_QUALITIES:
+                raise HTTPException(422, f"quality must be one of {list(FISSION_QUALITIES)}")
+            state["settings"]["sep_quality"] = upd.sep_quality
+        if upd.sep_overlap is not None:
+            state["settings"]["sep_overlap"] = max(0.0, min(0.9, float(upd.sep_overlap)))
         settings_path.write_text(json.dumps(state["settings"], indent=2), encoding="utf-8")
         return dict(state["settings"])
 
@@ -1764,6 +1788,7 @@ def create_app(manifest_path: str | Path | None = None,
                 "model": meta.get("model", "htdemucs"),
                 "created_at": meta.get("created_at") or d.stat().st_mtime,
                 "stems": stems,
+                "training": meta.get("training") or [],
                 "path": str(d),
             })
         return {"stems": out}
@@ -1822,6 +1847,31 @@ def create_app(manifest_path: str | Path | None = None,
                                req.quality),
                          daemon=True).start()
         return {"job_id": job_id}
+
+    @app.post("/api/stems/{name}/training")
+    def set_stem_training(name: str, req: StemTrainingRequest):
+        """Mark/unmark one stem of a split as training material.
+
+        Persisted in the split's meta.json as a ``training`` list of stem
+        names; the (future) stem-training flow consumes it."""
+        d = paths.stems_dir() / Path(name).name
+        if not d.is_dir():
+            raise HTTPException(404, "Stem split not found")
+        meta_p = d / "meta.json"
+        meta = {}
+        if meta_p.exists():
+            try:
+                meta = json.loads(meta_p.read_text(encoding="utf-8"))
+            except (OSError, json.JSONDecodeError):
+                pass
+        tr = [str(t) for t in (meta.get("training") or [])]
+        if req.include and req.stem not in tr:
+            tr.append(req.stem)
+        if not req.include and req.stem in tr:
+            tr.remove(req.stem)
+        meta["training"] = tr
+        meta_p.write_text(json.dumps(meta, indent=2), encoding="utf-8")
+        return {"ok": True, "training": tr}
 
     @app.delete("/api/stems/{name}")
     def delete_stems(name: str):
