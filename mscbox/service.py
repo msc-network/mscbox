@@ -61,8 +61,10 @@ class GenerateRequest(BaseModel):
 
 class StemsRequest(BaseModel):
     source: str = Field(min_length=1)   # generated file name or absolute path
-    model: Literal["htdemucs", "htdemucs_6s", "htdemucs_ft", "mdx_extra_q"] = "htdemucs"
-    overlap: float = Field(default=0.5, ge=0.0, le=0.9)  # segment crossfade fraction
+    model: Literal["htdemucs", "htdemucs_6s", "htdemucs_ft", "mdx_extra_q",
+                   "fission-large", "fission-small", "fission-dereverb"] = "htdemucs"
+    overlap: float = Field(default=0.5, ge=0.0, le=0.9)  # segment crossfade fraction (demucs only)
+    quality: Literal["medium", "high", "highest"] | None = None  # Stem Fission only
 
 
 class RevealRequest(BaseModel):
@@ -1696,8 +1698,9 @@ def create_app(manifest_path: str | Path | None = None,
                 pass  # wav is gone; a stray sidecar is harmless
         return {"ok": True, "removed": removed}
 
-    # ---- API: stem separation (demucs) ------------------------------------------
-    def _run_stems(job_id: str, source: str, model: str, overlap: float):
+    # ---- API: stem separation (demucs / Stem Fission) ----------------------------
+    def _run_stems(job_id: str, source: str, model: str, overlap: float,
+                   quality: str | None = None):
         from .stems import split_stems
         log: list[str] = []
 
@@ -1720,7 +1723,7 @@ def create_app(manifest_path: str | Path | None = None,
                 raise FileNotFoundError(f"file not found: {source}")
             out_dir = paths.stems_dir() / src.stem
             result = split_stems(src, out_dir, model=model, overlap=overlap,
-                                 progress=progress)
+                                 quality=quality, progress=progress)
             sidecar = {
                 "source": str(src), "model": result["model"],
                 "stems": result["stems"], "sample_rate": result["sample_rate"],
@@ -1799,8 +1802,14 @@ def create_app(manifest_path: str | Path | None = None,
 
     @app.post("/api/stems")
     def start_stems(req: StemsRequest):
-        from .stems import demucs_available
-        if not demucs_available():
+        from .stems import demucs_available, fission_available
+        if req.model.startswith("fission-"):
+            if not fission_available():
+                raise HTTPException(
+                    503, "Stem Fission needs the 'stem-fission' package — "
+                         "install it with: uv pip install "
+                         "'stem-fission @ git+https://github.com/facebookresearch/stem-fission'")
+        elif not demucs_available():
             raise HTTPException(
                 503, "Stem splitting needs the 'demucs' package — "
                      "install it with: uv pip install demucs")
@@ -1809,7 +1818,8 @@ def create_app(manifest_path: str | Path | None = None,
             state["jobs"][job_id] = {"status": "queued", "kind": "stems",
                                      "log": []}
         threading.Thread(target=_run_stems,
-                         args=(job_id, req.source, req.model, req.overlap),
+                         args=(job_id, req.source, req.model, req.overlap,
+                               req.quality),
                          daemon=True).start()
         return {"job_id": job_id}
 

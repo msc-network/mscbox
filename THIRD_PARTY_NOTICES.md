@@ -10,7 +10,10 @@ licences. This file covers the material components; always check upstream for au
 |---|---|---|---|
 | `facebook/musicgen-small` | Base generation model (default) | [CC-BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) © Meta | **No — non-commercial only** |
 | `facebook/musicgen-medium` | Base generation model (optional) | [CC-BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) © Meta | **No — non-commercial only** |
+| `facebook/musicgen-large`, `facebook/musicgen-stereo-large` | Base generation models (optional) | [CC-BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/) © Meta | **No — non-commercial only** |
 | `laion/clap-htsat-fused` | Auto-captioning (audio↔text embeddings) | [Apache-2.0](https://www.apache.org/licenses/LICENSE-2.0) | Yes, per Apache-2.0 |
+| `facebook/stem-fission` | Stem separation (Stem Fission Large / Small / Dereverb) | [MIT](https://huggingface.co/facebook/stem-fission) © Meta (audio encoders derived from PupuM2D, also MIT) | Yes, per MIT |
+| demucs pretrained weights (htdemucs family) | Stem separation (default) | MIT © Meta | Yes, per MIT |
 
 Note on the MusicGen weights: the CC-BY-NC licence covers the **model weights** distributed by
 Meta under their research release. Fine-tuned adapters and LoRA deltas trained with mscbox depend
@@ -35,6 +38,9 @@ notices with the distribution.
 | PyTorch (`torch`) | BSD 3-Clause | Core tensor/deep-learning framework © Meta and contributors |
 | `torchaudio` | BSD 2-Clause | Audio I/O and processing |
 | `audiocraft` | MIT | Meta's audio library; provides the MusicGen implementation |
+| `demucs` | MIT | Meta's source separation; pretrained weights download on first use |
+| `stem-fission` | MIT | Meta's SOTA source separation (installed from a pinned git commit); weights download on first use into the mscbox models folder |
+| `torchcodec` | BSD 3-Clause | FFmpeg-based audio decoding used by stem-fission © Meta |
 | `xformers` | BSD 3-Clause | Attention kernels (pinned to 0.0.35 for audiocraft compatibility) |
 | `transformers` | Apache-2.0 | Pulls in CLAP captioning model support © Hugging Face |
 | `soundfile` (Python bindings) | BSD-style | WAV read/write wrapper © PyPI contributors |

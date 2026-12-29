@@ -175,6 +175,7 @@ async function splitLibraryTrack(t) {
     const settings = {
       model: localStorage.getItem(STEM_MODEL_KEY) || "htdemucs",
       overlap: parseFloat(localStorage.getItem(STEM_OVERLAP_KEY) ?? "0.5"),
+      quality: localStorage.getItem(STEM_QUALITY_KEY) || "high",
     };
     await runStemSplitJob(src, settings, jobStatus);
     const fresh = (await fetchStemsList()).find((e) => e.name === stemName);
@@ -1032,6 +1033,7 @@ async function loadHistory() {
 // ---- stems: split + modal viewer -----------------------------------------
 const STEM_MODEL_KEY = "mscbox-stem-model";
 const STEM_OVERLAP_KEY = "mscbox-stem-overlap";
+const STEM_QUALITY_KEY = "mscbox-stem-quality";
 let stemsWs = null;          // wavesurfer instance for the currently loaded stem
 let stemsEntry = null;       // stems entry currently shown in the modal
 let stemsEntryDir = "";      // on-disk folder of the current entry
@@ -1051,7 +1053,18 @@ function stemsSettings() {
   return {
     model: $("#stem-model").value || "htdemucs",
     overlap: parseFloat($("#stem-overlap").value),
+    quality: $("#stem-quality").value || "high",
   };
+}
+
+// Stem Fission models take a quality setting and derive their own overlap;
+// demucs models take the overlap slider and ignore quality. Show only the
+// relevant control for the selected model.
+function updateStemSettingsUI() {
+  const model = $("#stem-model").value || "htdemucs";
+  const fission = model.startsWith("fission-");
+  $("#stem-quality-row").hidden = !fission;
+  $("#stem-overlap-row").hidden = fission;
 }
 
 function stemsMsg(text) { $("#stems-msg").textContent = text || ""; }
@@ -1108,6 +1121,9 @@ function renderStemsModal(entry) {
     $("#stem-overlap").value = savedOverlap;
     $("#stem-overlap-label").textContent = `(+${savedOverlap.toFixed(2)})`;
   }
+  const savedQuality = localStorage.getItem(STEM_QUALITY_KEY);
+  if (savedQuality) $("#stem-quality").value = savedQuality;
+  updateStemSettingsUI();
   stemsMsg("");
   destroyStemsPlayer();
   const body = $("#stems-modal-body");
@@ -1181,6 +1197,10 @@ $("#stems-play").addEventListener("click", () => {
 });
 $("#stem-model").addEventListener("change", (e) => {
   localStorage.setItem(STEM_MODEL_KEY, e.target.value);
+  updateStemSettingsUI();
+});
+$("#stem-quality").addEventListener("change", (e) => {
+  localStorage.setItem(STEM_QUALITY_KEY, e.target.value);
 });
 $("#stem-overlap").addEventListener("input", (e) => {
   const v = parseFloat(e.target.value);
@@ -1244,7 +1264,10 @@ function runStemSplitJob(source, settings, say) {
   return fetch("/api/stems", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ source, model: settings.model, overlap: settings.overlap }),
+    body: JSON.stringify({
+      source, model: settings.model, overlap: settings.overlap,
+      quality: settings.model.startsWith("fission-") ? (settings.quality || "high") : null,
+    }),
   }).then(async (res) => {
     if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
     const { job_id } = await res.json();
@@ -1400,6 +1423,7 @@ async function splitStems(h) {
     const settings = {
       model: localStorage.getItem(STEM_MODEL_KEY) || "htdemucs",
       overlap: parseFloat(localStorage.getItem(STEM_OVERLAP_KEY) ?? "0.5"),
+      quality: localStorage.getItem(STEM_QUALITY_KEY) || "high",
     };
     await runStemSplitJob(h.file_name, settings);
     const fresh = (await fetchStemsList()).find((e) => e.name === stemName);

@@ -415,15 +415,25 @@
       <summary>Separation settings <span class="muted small">— used for the next split / re-split</span></summary>
       <div class="adv-grid">
         <label>Model
-          <select id="stem-model" title="htdemucs: 4 stems. htdemucs_6s: 6 stems (+guitar, piano). htdemucs_ft: fine-tuned 4-stem variant. mdx_extra_q: 2-stem vocal separation (best demucs vocal model).">
+          <select id="stem-model" title="htdemucs: 4 stems. htdemucs_6s: 6 stems (+guitar, piano). htdemucs_ft: fine-tuned 4-stem variant. mdx_extra_q: 2-stem vocal separation. Stem Fission: Meta's SOTA separation model — Large for quality, Small for speed, Dereverb to split a vocal into dry + reverb.">
             <option value="htdemucs">htdemucs — 4 stems (default)</option>
             <option value="htdemucs_6s">htdemucs_6s — 6 stems (+ guitar, piano)</option>
             <option value="htdemucs_ft">htdemucs_ft — 4 stems, fine-tuned</option>
             <option value="mdx_extra_q">mdx_extra_q — 2 stems (vocals / no vocals)</option>
+            <option value="fission-large">Stem Fission Large — SOTA quality (downloads on first use)</option>
+            <option value="fission-small">Stem Fission Small — fast (~40× faster)</option>
+            <option value="fission-dereverb">Stem Fission Dereverb — vocal → dry + reverb</option>
           </select>
         </label>
-        <label>Segment overlap <span id="stem-overlap-label">0.50</span>
-          <input id="stem-overlap" type="range" min="0" max="0.9" step="0.05" value="0.5" title="Crossfade fraction between processed segments — higher is smoother at the seams but slower">
+        <label id="stem-quality-row" hidden>Quality
+          <select id="stem-quality" title="Stem Fission quality: medium is fastest; high/highest add refinement passes and more overlap coverage for better seams at increasing cost. (Large only refines on high/highest.)">
+            <option value="medium">medium — fastest</option>
+            <option value="high" selected>high</option>
+            <option value="highest">highest — slowest, best</option>
+          </select>
+        </label>
+        <label id="stem-overlap-row">Segment overlap <span id="stem-overlap-label">0.50</span>
+          <input id="stem-overlap" type="range" min="0" max="0.9" step="0.05" value="0.5" title="Crossfade fraction between processed segments — higher is smoother at the seams but slower. (demucs models only — Stem Fission derives overlap from Quality.)">
         </label>
       </div>
     </details>
