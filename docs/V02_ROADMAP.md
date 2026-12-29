@@ -12,11 +12,18 @@ Their catalog is the basis for the "other models worth watching" section below.
 
 ---
 
-## Phase 1 — Stem splitting (source separation)
+## Phase 1 — Stem splitting (source separation) ✅ (shipped on bionic/v0.2)
 
 **Goal:** split any generated clip (or library track) into stems — vocals /
 drums / bass / other — saved next to the original, ready for the editor and the
 combine workflow.
+
+> **Update (v0.2.0):** shipped with demucs — ✂ on generations *and* library
+> tracks, waveform stems player (re-split / delete / copy path / open folder),
+> and persisted separation settings. **Stem Fission** (Meta, MIT, Dec 2026) is
+> now the leading candidate to replace or complement demucs: human-rated
+> quality on par with ground-truth stems, v1-Large ~7 GB VRAM / v1-Small ~40×
+> faster, plus a dereverb model. Planned as a separation-model choice next.
 
 **Recommended approach: `demucs` (Meta, MIT licence).**
 

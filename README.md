@@ -39,6 +39,9 @@ Built on [Meta's AudioCraft](https://github.com/facebookresearch/audiocraft)
 caption/tag curation and text-to-music generation in the browser (the desktop shell
 will wrap this same service)
 - **Clip preparation** — loudness-normalized, resampled, sliced training segments via ffmpeg
+- **Stem splitting & combining** — split any generation or library track into
+  vocals/drums/bass/other (demucs), manage them in a waveform stems player, and stitch
+  clips into one piece with crossfades via the combine tray
 - **GPU generation & (coming soon) fine-tuning** — verified on RTX 4090, works with
   any NVIDIA GPU via CUDA; Apple Silicon via MPS; CPU fallback supported
 
@@ -198,6 +201,8 @@ adapters can then be selected on the Generate tab or via the CLI.
 - **[Retraining Guide](docs/retraining-guide.md)** — caption workflow (and why caption edits
   need a re-prepare), recommended settings for a serious run, loss monitoring, and
   troubleshooting.
+- **[Stems & Combine](docs/stems.md)** — stem splitting, the waveform stems player,
+  separation settings, and the combine tray.
 - **[Installation & Setup](docs/installation.md)** — desktop app first-run behaviour,
   environment variables, web-server mode, and the contributor development flow.
 - **[Docker](docs/docker.md)** — run mscbox as a containerised server, with GPU
@@ -212,8 +217,13 @@ adapters can then be selected on the Generate tab or via the CLI.
 5. ~~Adapter library~~ — save/list/delete + selection at generation time ✅
 6. ~~Auto-caption suggestions~~ — CLAP zero-shot tagging per track + bulk ✅
 7. ~~Desktop shell~~ — Tauri shell with managed-environment bootstrap (uv) ✅
-8. **Installers & distribution** — NSIS/deb installers, bundled `uv`, CI build matrix,
-   web-server + Docker images
+8. ~~Installers & distribution~~ — NSIS/deb installers, bundled `uv`, CI build matrix,
+   web-server + Docker images ✅
+9. ~~Stem splitting & combine tray~~ — demucs stems on generations + library tracks,
+   waveform stems player, crossfade stitching ✅
+10. **Stem Fission separation** — Meta's SOTA separation model as an alternative to demucs
+11. **Timeline / DAW editor** — multi-track stem layering, A/B markers, export
+12. **Train on stems** — adapters trained on isolated elements (drums, vocals, …)
 
 ## Project layout
 
