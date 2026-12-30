@@ -543,13 +543,20 @@ function arrDrawClip(g, C, track, clip, y) {
     const nB = pk.peaks.length;
     const dur = pk.duration || 1;
     const srcOff = +clip.srcOffset || 0;
-    const step = Math.max(1, Math.floor(w / 1400));
+    const rate = Math.max(0.25, Math.min(4, +clip.rate || 1));
+    // per-pixel envelope sampling (linear interpolation between buckets) so
+    // waveforms stay smooth at any zoom instead of stepping blockily
+    const step = 1;
     for (let px = 0; px < w; px += step) {
-      const tSec = srcOff + px / pps;
-      let bi = Math.floor((tSec / dur) * nB);
+      const tSec = srcOff + (px / pps) * rate;
+      const fB = (tSec / dur) * nB;
+      let bi = Math.floor(fB);
       if (bi < 0) bi = 0;
       if (bi >= nB) bi = nB - 1;
-      const lo = pk.peaks[bi][0], hi = pk.peaks[bi][1];
+      const bn = Math.min(nB - 1, bi + 1);
+      const fr = fB - Math.floor(fB);
+      const lo = pk.peaks[bi][0] * (1 - fr) + pk.peaks[bn][0] * fr;
+      const hi = pk.peaks[bi][1] * (1 - fr) + pk.peaks[bn][1] * fr;
       const y0 = mid - hi * amp;
       const y1 = Math.max(y0 + 0.8, mid - lo * amp);
       g.moveTo(x + px + 0.5, y0);
@@ -647,7 +654,7 @@ function arrHitTest(x, y) {
   if (ti < 0 || ti >= tracks.length) return { kind: "below", ti };
   const t = tracks[ti];
   const pos = arrXToTime(x);
-  const edge = 7 / AR.view.pps;
+  const edge = 10 / AR.view.pps;
   for (const c of t.clips || []) {
     const cx = +c.start || 0;
     const cw = +c.length || 0;
@@ -706,8 +713,11 @@ function arrCanvasMove(ev) {
   if (!ges.clip) return;
   const dt = arrXToTime(x - ges.startX);
   const c = ges.clip;
+  // hold Shift/Alt for fine (unsnappped) editing — standard DAW convention
+  const fine = !!(ev.shiftKey || ev.altKey);
+  const snapOr = (p) => (fine ? p : arrSnap(p));
   if (ges.kind === "move") {
-    const newStart = Math.max(0, arrSnap(ges.startPos + dt));
+    const newStart = Math.max(0, snapOr(ges.startPos + dt));
     if (newStart !== (+c.start || 0)) { c.start = newStart; ges.moved = true; }
     // vertical: allow moving the clip to another track row
     const tracks = AR.proj.tracks || [];
@@ -720,7 +730,7 @@ function arrCanvasMove(ev) {
       ges.moved = true;
     }
   } else if (ges.kind === "edgeL") {
-    const newStart = Math.min(arrSnap(ges.startPos + dt), ges.startPos + ges.startLen - 0.05);
+    const newStart = Math.min(snapOr(ges.startPos + dt), ges.startPos + ges.startLen - 0.05);
     const clamped = Math.max(0, newStart);
     const delta = clamped - ges.startPos;
     c.start = clamped;
@@ -728,7 +738,7 @@ function arrCanvasMove(ev) {
     c.length = Math.max(0.05, ges.startLen - delta);
     ges.moved = true;
   } else if (ges.kind === "edgeR") {
-    const newEnd = arrSnap(ges.startPos + ges.startLen + dt);
+    const newEnd = snapOr(ges.startPos + ges.startLen + dt);
     c.length = Math.max(0.05, newEnd - ges.startPos);
     ges.moved = true;
   }
@@ -901,7 +911,16 @@ async function togglePlay() {
   ARTR.schedBeatPos = transportStart - arrBeatSec();
   ARTR.master = ARTR.ctx.createGain();
   ARTR.master.gain.value = arrClamp01((AR.proj.master || {}).gain ?? 1);
-  ARTR.master.connect(ARTR.ctx.destination);
+  // soft limiter before the destination — summed clips/gains above 0 dBFS
+  // were clipping hard and crackling
+  ARTR.limiter = ARTR.ctx.createDynamicsCompressor();
+  ARTR.limiter.threshold.value = -1.5;
+  ARTR.limiter.knee.value = 2;
+  ARTR.limiter.ratio.value = 12;
+  ARTR.limiter.attack.value = 0.002;
+  ARTR.limiter.release.value = 0.1;
+  ARTR.master.connect(ARTR.limiter);
+  ARTR.limiter.connect(ARTR.ctx.destination);
   ARTR.playing = true;
   ARTR.timer = setInterval(arrTick, AR_TICK_MS);
   arrUpdatePlayBtn();
@@ -922,11 +941,14 @@ function arrStop() {
     master.gain.setValueAtTime(master.gain.value, ctx.currentTime);
     master.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 0.03);
   }
+  const lim = ARTR.limiter;
   setTimeout(() => {
     for (const n of nodes) { try { n.stop(); } catch { /* done */ } }
     if (master) { try { master.disconnect(); } catch { /* gone */ } }
+    if (lim) { try { lim.disconnect(); } catch { /* gone */ } }
   }, 70);
   ARTR.master = null;
+  ARTR.limiter = null;
   arrUpdatePlayBtn();
   arrUpdatePos();
   scheduleDraw();
@@ -966,18 +988,25 @@ function arrScheduleWindow(now) {
       if (end <= ARTR.schedPos || start >= winEnd) continue;
       const buf = AR.buffers[c.src];
       if (!buf) continue; // decode failed — clip stays silent
+      const rate = Math.max(0.25, Math.min(4, +c.rate || 1));
       const from = Math.max(start, ARTR.schedPos);
       const to = Math.min(end, winEnd);
       let when = ARTR.t0 + (from - ARTR.p0);
-      let srcOff = (+c.srcOffset || 0) + (from - start);
+      let srcOff = (+c.srcOffset || 0) + (from - start) * rate;
+      let dur = to - from;
       if (when < now) {
         // scheduling fell slightly behind — start now from the correct offset
-        srcOff += now - when;
+        // and shorten the segment so it cannot overlap the next window's
+        // (overlapping duplicate segments were a crackle source)
+        const late = now - when;
+        srcOff += late * rate;
+        dur -= late;
         when = now;
+        if (dur <= 0.005) continue;
       }
-      const dur = to - from;
       const node = ctx.createBufferSource();
       node.buffer = buf;
+      node.playbackRate.value = rate;
       const gain = ctx.createGain();
       const baseGain = arrClamp01((+c.gain ?? 1) * (+t.gain ?? 1));
       gain.gain.value = baseGain;
@@ -994,7 +1023,7 @@ function arrScheduleWindow(now) {
         gain.gain.setValueAtTime(baseGain, when + dur - fo);
         gain.gain.linearRampToValueAtTime(0.0001, when + dur);
       }
-      node.start(when, srcOff, dur);
+      node.start(when, srcOff, dur * rate);
       node.onended = () => {
         ARTR.active = ARTR.active.filter((n) => n !== node);
       };
@@ -1068,10 +1097,15 @@ function showInspector(clip, track) {
   $("#insp-gain").value = round2(clip.gain ?? 1);
   $("#insp-fadein").value = round2(clip.fadeIn ?? 0);
   $("#insp-fadeout").value = round2(clip.fadeOut ?? 0);
+  const rate = +clip.rate || 1;
+  const projBpm = arrBpm();
+  $("#insp-tempo").value = rate !== 1 && projBpm
+    ? round2(projBpm / rate) : "";
   const pk = AR.peaks[clip.src];
-  $("#arr-insp-info").textContent = pk && !pk.error
-    ? `source ${fmtDur(pk.duration)} · ${pk.sample_rate} Hz · ${pk.channels} ch`
-    : "";
+  const bits = [];
+  if (pk && !pk.error) bits.push(`source ${fmtDur(pk.duration)} · ${pk.sample_rate} Hz · ${pk.channels} ch`);
+  if (rate !== 1) bits.push(`tempo ×${round2(rate)}`);
+  $("#arr-insp-info").textContent = bits.join(" · ");
   arrGetPeaks(clip.src);
 }
 
@@ -1099,6 +1133,12 @@ function arrInspBind() {
   bind("#insp-gain", (c, v) => { c.gain = Math.max(0, Math.min(2, v || 0)); });
   bind("#insp-fadein", (c, v) => { c.fadeIn = Math.max(0, v || 0); });
   bind("#insp-fadeout", (c, v) => { c.fadeOut = Math.max(0, v || 0); });
+  bind("#insp-tempo", (c, v) => {
+    // src BPM → tape-style rate against the project tempo; blank = original
+    const projBpm = arrBpm();
+    if (v > 0 && projBpm > 0) c.rate = Math.max(0.25, Math.min(4, projBpm / v));
+    else delete c.rate;
+  });
   $("#insp-del").addEventListener("click", arrDeleteSelectedClip);
   $("#insp-dup").addEventListener("click", () => {
     const hit = AR.sel ? arrFindClip(AR.sel) : null;

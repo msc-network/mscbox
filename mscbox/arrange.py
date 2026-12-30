@@ -27,7 +27,9 @@ from . import paths
 
 PROJECT_VERSION = 1
 RENDER_SAMPLE_RATE = 44100
-PEAK_BUCKETS = 4000
+PEAK_BUCKETS = 20000     # cap; real resolution is PEAKS_PER_SEC below
+PEAKS_PER_SEC = 200      # ~5 ms buckets — smooth waveforms at any sane zoom
+_PEAK_CACHE_VERSION = "v2"
 
 
 # --------------------------------------------------------------------------
@@ -150,7 +152,8 @@ def _resolve_lib(rel: Path) -> Path:
 
 def _cache_key(path: Path) -> str:
     st = path.stat()
-    h = hashlib.sha256(f"{path}|{st.st_mtime_ns}|{st.st_size}".encode())
+    h = hashlib.sha256(
+        f"{_PEAK_CACHE_VERSION}|{path}|{st.st_mtime_ns}|{st.st_size}".encode())
     return h.hexdigest()[:32]
 
 
@@ -176,7 +179,7 @@ def peaks_for(locator: str, buckets: int = PEAK_BUCKETS) -> dict:
 
     info = sf.info(str(src))
     duration = float(info.duration)
-    n = max(64, min(buckets, max(64, int(duration * 40))))
+    n = max(64, min(buckets, max(64, int(duration * PEAKS_PER_SEC))))
     peaks = np.full((n, 2), np.nan, dtype=np.float32)
     per_bucket = max(1.0, info.frames / n)
 
@@ -297,10 +300,21 @@ def render_project(proj: dict,
 
         start = float(c.get("start", 0.0))
         length = float(c.get("length", 0.0))
+        rate = max(0.25, min(4.0, float(c.get("rate", 1.0) or 1.0)))
         off = int(float(c.get("srcOffset", 0.0)) * SR)
-        seg = data[off: off + int(round(length * SR))]
+        # rate != 1 → tape-style tempo match: consume `rate`× more (or less)
+        # source per timeline second, then resample back to timeline length
+        seg = data[off: off + int(round(length * rate * SR))]
         if not len(seg):
             continue
+        if abs(rate - 1.0) > 1e-3:
+            want = int(round(length * SR))
+            if len(seg) > 1 and want > 1:
+                x_old = np.arange(len(seg))
+                x_new = np.linspace(0, len(seg) - 1, want)
+                seg = np.stack(
+                    [np.interp(x_new, x_old, seg[:, ch])
+                     for ch in range(seg.shape[1])], axis=1).astype(np.float32)
 
         fi = int(float(c.get("fadeIn", 0.0)) * SR)
         fo = int(float(c.get("fadeOut", 0.0)) * SR)

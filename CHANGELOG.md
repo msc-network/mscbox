@@ -15,6 +15,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Mixdown render** — render the arrangement server-side to a WAV (solo/mute, trims, fades, pan, master gain, peak-safe auto-scale) that lands in Recent generations like any other output
   - **Keyboard** — space = play/stop, Del = delete clip, Ctrl+S = save
 
+### Changed
+- **Arrange playback cleanup** — three crackle/distortion sources fixed: overlapping duplicate segments when scheduling fell behind (segments now shorten instead of doubling up), hard clipping when summed clips exceeded 0 dBFS (a soft limiter now sits on the master chain, and the mixdown render keeps its peak auto-scale), and blocky waveforms at high zoom (envelope resolution raised from ~40 to 200 buckets/second with per-pixel interpolated drawing; existing peaks caches rebuild automatically)
+- **Arrange UI polish** — roomier asset pool (wider sidebar, taller items, smaller section labels), and the snap select, BPM input, pool filter and all clip-inspector inputs now use the app's standard input styling instead of bare browser defaults
+
+### Added
+- **Tempo match (Arrange)** — enter a clip's original BPM in the inspector and it's tape-stretched to the project tempo (pitch follows, like vinyl); the rate is honoured by both Web Audio playback and the server-side mixdown render. Blank = original speed
+- **Fine editing (Arrange)** — hold Shift or Alt while moving/trimming to bypass snap for frame-accurate edits; clip edge grab zones widened for easier trimming
+
 ## [0.3.0] - 2026-12-30
 
 ### Added

@@ -312,15 +312,26 @@ from the source's real duration (peaks API).
 **Timeline** — bars:beats ruler, beat/bar grid, snap off/beat/bar (select in
 transport bar). Drag clips to move (incl. cross-track); drag clip edges to
 trim — trimming the start shifts the source offset so you reveal later parts
-of long recordings. Fade handles at clip corners. Zoom: +/− buttons or
-Ctrl+wheel anchored at cursor; *Fit* shows the whole project. Click the ruler
-to seek / drag to scrub. Clips with missing source files render red and are
-skipped at render time.
+of long recordings. Hold **Shift/Alt** while moving or trimming to bypass
+snap for fine edits; edge grab zones are 10 px. Fade handles at clip corners.
+Zoom: +/− buttons or Ctrl+wheel anchored at cursor; *Fit* shows the whole
+project. Click the ruler to seek / drag to scrub. Clips with missing source
+files render red and are skipped at render time. Waveforms are drawn from
+server peaks at 200 buckets/second with per-pixel interpolation.
 
 **Track headers** — rename (click the name), M / S (mute/solo), gain, ✕ delete.
 
 **Clip inspector** (right panel, on clip select) — numeric start, length,
-source offset, gain, fade in/out; duplicate and delete buttons.
+source offset, gain, fade in/out, tempo match (src BPM); duplicate and
+delete buttons. Playback runs through a soft master limiter (−1.5 dBFS,
+12:1) so stacked clips can't clip and crackle.
+
+**Tempo match** — enter a clip's original BPM and it is tape-stretched to
+the project tempo (rate = projBpm / srcBpm, pitch follows like vinyl,
+clamped ×0.25–×4). Honoured by both Web Audio playback (`playbackRate`) and
+the server-side mixdown render (consume rate× source, linear-resample back
+to timeline length). Blank = original speed. Proper elastic
+(pitch-preserving) stretch arrives with Bungee in Phase B.
 
 **Transport** — play/stop (space) via Web Audio with a lookahead scheduler;
 each clip is prefetched and decoded, routed through per-clip fades → track

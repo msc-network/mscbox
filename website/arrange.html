@@ -101,13 +101,19 @@ with short fades already applied so edits don't click.</p>
 <h2 id="timeline">Editing the timeline</h2>
 <div class="endpoint">
 <ul>
-<li><strong>Move</strong> &mdash; drag a clip anywhere, including onto another track.</li>
+<li><strong>Move</strong> &mdash; drag a clip anywhere, including onto another track.
+Hold <strong>Shift</strong> or <strong>Alt</strong> to bypass snapping for fine placement.</li>
 <li><strong>Trim</strong> &mdash; drag a clip's left or right edge; trimming the start shifts
-the source offset, so you can reveal later parts of a long recording.</li>
+the source offset, so you can reveal later parts of a long recording.
+Shift/Alt also gives you unsnappped, frame-accurate trims.</li>
 <li><strong>Fades</strong> &mdash; drag the fade handles at a clip's corners (or set exact
 values in the inspector).</li>
 <li><strong>Select &amp; inspect</strong> &mdash; click a clip to open the inspector: numeric
-start, length, source offset, gain, fades, plus duplicate and delete.</li>
+start, length, source offset, gain, fades, tempo match, plus duplicate and delete.</li>
+<li><strong>Tempo match</strong> &mdash; enter a clip's original BPM and it's tape-stretched
+to the project tempo (pitch follows, like vinyl). Both playback and the
+rendered mixdown honour it. Proper pitch-preserving stretching arrives with
+the Bungee time-stretch engine (phase B).</li>
 <li><strong>Snap</strong> &mdash; off, beat or bar. Clip moves and trims snap to the grid.</li>
 <li><strong>Zoom</strong> &mdash; the +/− buttons or Ctrl+wheel (anchored at the cursor),
 and <em>Fit</em> to see the whole project.</li>
@@ -120,7 +126,8 @@ red and simply skipped at render; the rest of the arrangement still works.</li>
 <div class="endpoint">
 <ul>
 <li><strong>Play / stop</strong> &mdash; the ▶ button or space. Playback is real Web Audio:
-every clip is decoded and scheduled sample-accurately, with track fades and pan applied.</li>
+every clip is decoded and scheduled sample-accurately, with track fades, pan
+and a soft master limiter applied so stacked clips can't clip.</li>
 <li><strong>Loop A–B</strong> &mdash; set points with ⟦ A and B ⟧ (or the loop button);
 playback wraps between them.</li>
 <li><strong>Metronome</strong> &mdash; a click at the project BPM with an accented downbeat.
