@@ -43,6 +43,7 @@
   <a href="#/stems"><button id="tab-stems" class="tab">Stems</button></a>
   <a href="#/train"><button id="tab-train" class="tab">Train</button></a>
   <a href="#/generate"><button id="tab-generate" class="tab">Generate</button></a>
+  <a href="#/arrange"><button id="tab-arrange" class="tab">Arrange</button></a>
   <a href="#/settings"><button id="tab-settings" class="tab">Settings</button></a>
 </nav>
 
@@ -314,6 +315,92 @@
     </div>
   </section>
 
+  <!-- Arrange view — timeline DAW over the media pool -->
+  <section id="view-arrange" hidden>
+    <div class="toolbar-panel">
+      <div class="toolbar">
+        <button id="arr-play" class="arr-play" title="Play / stop (space)">▶</button>
+        <button id="arr-loop" title="Loop A–B playback">⟲</button>
+        <span id="arr-pos" class="arr-pos" title="Playhead — bars:beats · time">1.1 · 0:00.0</span>
+        <label class="arr-bpm-label">BPM <input id="arr-bpm" type="number" min="20" max="300" step="1" value="120"></label>
+        <button id="arr-metro" title="Metronome click at the project BPM">♩</button>
+        <label class="checkbox"><input type="checkbox" id="arr-countin"> count-in</label>
+        <label>Snap
+          <select id="arr-snap">
+            <option value="off">Off</option>
+            <option value="beat" selected>Beat</option>
+            <option value="bar">Bar</option>
+          </select>
+        </label>
+        <button id="arr-zoom-out" title="Zoom out">−</button>
+        <button id="arr-zoom-in" title="Zoom in">+</button>
+        <button id="arr-zoom-fit" title="Fit the whole project">Fit</button>
+        <span class="toolbar-sep"></span>
+        <button id="arr-set-a" title="Set loop point A at the playhead">⟦ A</button>
+        <button id="arr-set-b" title="Set loop point B at the playhead">B ⟧</button>
+      </div>
+      <div class="toolbar">
+        <span id="arr-proj-name" class="muted">no project</span>
+        <button id="arr-proj-new" title="Start a new empty project">🗋 New</button>
+        <button id="arr-proj-open" title="Open a saved project (.boxp)">📂 Open…</button>
+        <button id="arr-proj-save" title="Save the project">💾 Save</button>
+        <button id="arr-render" title="Render the arrangement to a WAV — it lands in Recent generations">🎚 Render mixdown</button>
+        <button id="arr-proj-del" class="subtle" title="Delete this project file">✕</button>
+        <span class="toolbar-sep"></span>
+        <button id="arr-add-track" title="Add an empty track">＋ Track</button>
+        <span id="arr-status" class="muted" role="status"></span>
+      </div>
+    </div>
+    <div id="arr-main">
+      <aside id="arr-pool">
+        <input id="arr-pool-search" type="search" placeholder="Filter pool…">
+        <div class="arr-pool-sec">
+          <button class="arr-pool-head" data-sec="lib">▾ Library <span class="muted" id="arr-n-lib"></span></button>
+          <div class="arr-pool-list" id="arr-pool-lib"></div>
+        </div>
+        <div class="arr-pool-sec">
+          <button class="arr-pool-head" data-sec="gens">▾ Generations <span class="muted" id="arr-n-gens"></span></button>
+          <div class="arr-pool-list" id="arr-pool-gens"></div>
+        </div>
+        <div class="arr-pool-sec">
+          <button class="arr-pool-head" data-sec="stems">▾ Stems <span class="muted" id="arr-n-stems"></span></button>
+          <div class="arr-pool-list" id="arr-pool-stems"></div>
+        </div>
+        <div class="arr-pool-hint muted">Drag anything onto the timeline to place it as a clip.</div>
+      </aside>
+      <div id="arr-timeline">
+        <div id="arr-headers">
+          <div class="arr-corner">Tracks</div>
+          <div id="arr-header-rows"></div>
+        </div>
+        <div id="arr-scroll">
+          <canvas id="arr-canvas"></canvas>
+        </div>
+      </div>
+      <aside id="arr-inspector" hidden>
+        <div class="arr-insp-head">
+          <strong id="arr-insp-title">Clip</strong>
+          <button id="arr-insp-close" title="Close inspector">✕</button>
+        </div>
+        <div id="arr-insp-src" class="muted arr-insp-src"></div>
+        <div class="arr-insp-grid">
+          <label>Start (s) <input id="insp-start" type="number" step="0.05" min="0"></label>
+          <label>Length (s) <input id="insp-length" type="number" step="0.05" min="0.05"></label>
+          <label>Src offset (s) <input id="insp-srcoff" type="number" step="0.05" min="0"></label>
+          <label>Gain <input id="insp-gain" type="number" step="0.05" min="0" max="2"></label>
+          <label>Fade in (s) <input id="insp-fadein" type="number" step="0.01" min="0"></label>
+          <label>Fade out (s) <input id="insp-fadeout" type="number" step="0.01" min="0"></label>
+        </div>
+        <div class="arr-insp-actions">
+          <button id="insp-dup">Duplicate</button>
+          <button id="insp-del" class="danger">Delete clip</button>
+        </div>
+        <div id="arr-insp-info" class="muted"></div>
+      </aside>
+    </div>
+    <div id="arr-proj-menu" class="arr-pop" hidden></div>
+  </section>
+
   <!-- Settings view -->
   <section id="view-settings" hidden>
     <div class="settings-layout">
@@ -579,5 +666,6 @@ document.addEventListener('click', function (e) {
 </script>
 <script src="/ui/vendor/wavesurfer.min.js"></script>
 <script src="/ui/app.js"></script>
+<script src="/ui/arrange.js"></script>
 </body>
 </html>

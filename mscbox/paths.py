@@ -128,6 +128,20 @@ def stems_dir() -> Path:
     return d
 
 
+def projects_dir() -> Path:
+    """Arrange projects — human-editable ``.boxp`` JSON documents."""
+    d = data_dir() / "projects"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def peaks_dir() -> Path:
+    """Cached waveform peak files (min/max buckets) for the Arrange timeline."""
+    d = data_dir() / "peaks"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
 def model_dir_override() -> Path | None:
     """User-configured models folder (settings.json ``model_dir``), if set.
 

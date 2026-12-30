@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Arrange tab — timeline DAW (Phase A MVP)** — a new "Arrange" tab turns mscbox into a workspace, not just a generator. Drag clips from your library, generated tracks and stems onto a multi-track timeline and compose them:
+  - **Timeline editing** — drag & drop from the asset pool (with stem tree), move clips across tracks, trim edges with source-offset compensation, fade in/out handles, per-track rename / mute / solo / gain, clip inspector with numeric start / length / source offset / gain / fade controls plus duplicate & delete
+  - **Transport** — bars:beats ruler, beat/bar grid, snap (off / beat / bar), loop A–B with count-in, metronome with downbeat accent, Web Audio playback with lookahead scheduling, and server-computed waveform envelopes drawn on every clip
+  - **Projects** — save / open / delete `.boxp` project files (stored in `data/projects`), with the last project auto-restored on launch
+  - **Mixdown render** — render the arrangement server-side to a WAV (solo/mute, trims, fades, pan, master gain, peak-safe auto-scale) that lands in Recent generations like any other output
+  - **Keyboard** — space = play/stop, Del = delete clip, Ctrl+S = save
+
 ## [0.3.0] - 2026-12-30
 
 ### Added

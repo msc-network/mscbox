@@ -76,6 +76,12 @@ class CombineRequest(BaseModel):
     crossfade_ms: int = Field(default=80, ge=0, le=1000)     # equal-power crossfade at each seam
 
 
+class ArrangeRenderRequest(BaseModel):
+    # render a saved project by name, or an unsaved project sent whole
+    name: str | None = None
+    project: dict | None = None
+
+
 class TrainRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80, pattern=r"^[\w .-]+$")
     base_model: str = "small"
@@ -1993,6 +1999,98 @@ def create_app(manifest_path: str | Path | None = None,
             raise HTTPException(404, "Stem split not found")
         shutil.rmtree(d, ignore_errors=True)
         return {"ok": True}
+
+    # ---- API: Arrange (projects .boxp, waveform peaks, mixdown render) -----------
+    @app.get("/api/arrange/projects")
+    def arrange_list_projects():
+        from . import arrange
+        return {"projects": arrange.list_projects()}
+
+    @app.get("/api/arrange/projects/{name}")
+    def arrange_get_project(name: str):
+        from . import arrange
+        proj = arrange.load_project(name)
+        if proj is None:
+            raise HTTPException(404, "Project not found")
+        return {"project": proj}
+
+    @app.put("/api/arrange/projects/{name}")
+    def arrange_save_project(name: str, proj: dict):
+        from . import arrange
+        arrange.save_project(name, proj)
+        return {"ok": True, "name": arrange._safe_name(name)}
+
+    @app.delete("/api/arrange/projects/{name}")
+    def arrange_delete_project(name: str):
+        from . import arrange
+        if not arrange.delete_project(name):
+            raise HTTPException(404, "Project not found")
+        return {"ok": True}
+
+    @app.get("/api/arrange/file")
+    def arrange_file(src: str):
+        """Stream any Arrange media locator (generated/…, stems/…, lib/…).
+
+        One stable URL scheme for every pool item — library tracks resolve
+        through the manifest, so rescans can't invalidate project clips.
+        """
+        import mimetypes
+        from . import arrange
+        try:
+            p = arrange.resolve_src(src)
+        except FileNotFoundError:
+            raise HTTPException(404, f"media not found: {src}")
+        media = mimetypes.guess_type(p.name)[0] or "audio/wav"
+        return FileResponse(p, media_type=media)
+
+    @app.get("/api/arrange/peaks")
+    def arrange_peaks(src: str):
+        from . import arrange
+        try:
+            return arrange.peaks_for(src)
+        except FileNotFoundError as e:
+            raise HTTPException(404, str(e))
+        except Exception as e:
+            raise HTTPException(500, f"peak computation failed: {e}")
+
+    def _run_arrange_render(job_id: str, proj: dict):
+        from . import arrange
+        log: list[str] = []
+
+        def progress(msg: str):
+            log.append(msg)
+            if len(log) > 500:
+                del log[:200]
+            with jobs_lock:
+                state["jobs"][job_id]["log"] = list(log[-15:])
+
+        try:
+            with jobs_lock:
+                state["jobs"][job_id]["status"] = "rendering"
+            result = arrange.render_project(proj, progress=progress)
+            with jobs_lock:
+                state["jobs"][job_id].update(status="done", metadata=result)
+        except Exception as e:
+            with jobs_lock:
+                state["jobs"][job_id].update(status="error", error=str(e)[-500:])
+
+    @app.post("/api/arrange/render")
+    def arrange_render(req: ArrangeRenderRequest):
+        from . import arrange
+        proj = req.project
+        if proj is None:
+            if not req.name:
+                raise HTTPException(400, "provide a project name or full project JSON")
+            proj = arrange.load_project(req.name)
+        if not proj:
+            raise HTTPException(404, "Project not found")
+        job_id = uuid.uuid4().hex[:8]
+        with jobs_lock:
+            state["jobs"][job_id] = {"status": "queued", "kind": "arrange-render",
+                                     "log": []}
+        threading.Thread(target=_run_arrange_render,
+                         args=(job_id, proj), daemon=True).start()
+        return {"job_id": job_id}
 
     # ---- API: combine (stitch clips with crossfades) ------------------------------
     def _run_combine(job_id: str, sources: list[str], crossfade_ms: int):

@@ -2379,7 +2379,7 @@ applyTrainEngineUI();
 
 // ---------- tabs (each tab is its own page via URL hash) ------------------------
 
-const TABS = ["library", "stems", "train", "generate", "settings"];
+const TABS = ["library", "stems", "train", "generate", "arrange", "settings"];
 let currentTab = null;
 
 function showTab(name, pushHash = true) {
@@ -2396,11 +2396,12 @@ function showTab(name, pushHash = true) {
   if (name === "stems") { loadStemsTab(); }
   if (name === "train") { loadAdapters(); loadStatus(); initTrainBase(); updateStemTrainStatus(); }
   if (name === "generate") { loadAdapters(); loadHistory(); buildPromptChips(); }
+  if (name === "arrange" && typeof initArrange === "function") { initArrange(); }
   if (name === "settings") { loadSettings(); loadStatus(); }
 }
 
 function tabFromHash() {
-  const m = /^#\/(library|stems|train|generate|settings)$/.exec(location.hash);
+  const m = /^#\/(library|stems|train|generate|arrange|settings)$/.exec(location.hash);
   return m ? m[1] : null;
 }
 window.addEventListener("hashchange", () => {
