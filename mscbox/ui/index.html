@@ -103,7 +103,7 @@
       </div>
       <div class="toolbar" id="stems-select-row">
         <span class="toolbar-label" aria-hidden="true">Training</span>
-        <span id="stems-select-info" class="muted small">tick stems to mark them as training material</span>
+        <span id="stems-select-info" class="muted small">click a stem chip to mark/unmark it as training material</span>
         <button id="btn-stems-select-all" type="button" title="Mark the filtered stem of every visible split for training">Select all visible</button>
         <button id="btn-stems-clear-selection" type="button" title="Unmark every stem of every split">Clear selection</button>
       </div>
@@ -151,6 +151,12 @@
               <option value="medium">musicgen-medium</option>
               <option value="large">musicgen-large</option>
               <option value="stereo-large">musicgen-stereo-large</option>
+            </select>
+          </label>
+          <label>Dataset
+            <select id="train-dataset" title="Which prepared clip set to train on. Library: your included tracks. Marked stems: only the stems you ticked on the Stems tab — produces a dedicated stem adapter (e.g. a drums-style adapter).">
+              <option value="library">Library tracks</option>
+              <option value="stems">Marked stems</option>
             </select>
           </label>
         </div>
@@ -483,6 +489,9 @@
     </div>
   </div>
 </div>
+
+<!-- floating job status — visible even when scrolled away from the toolbar -->
+<div id="float-status" role="status" hidden></div>
 
 <!-- Split settings dialog — accept the global defaults or tweak for this split -->
 <div id="sep-modal" class="modal" hidden>

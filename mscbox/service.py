@@ -83,6 +83,7 @@ class TrainRequest(BaseModel):
     lr: float = Field(default=1e-4, gt=0.0, lt=0.01)
     rank: int = Field(default=8, ge=2, le=64)
     batch_size: int = Field(default=4, ge=1, le=32)
+    dataset: Literal["library", "stems"] = "library"   # which prepared clip set to train on
 
 
 class AceStepTrainRequest(BaseModel):
@@ -249,26 +250,42 @@ def create_app(manifest_path: str | Path | None = None,
                 ci = json.loads(idx.read_text(encoding="utf-8"))
                 out["clips"] = {"clip_count": ci.get("clip_count", 0),
                                 "generated_at": ci.get("generated_at")}
-                out["stem_clips"] = sum(
-                    1 for c in ci.get("clips", [])
-                    if str(c.get("source_relpath", "")).startswith("stems/"))
+            except json.JSONDecodeError:
+                pass
+        # the stems dataset is separate — report its own count + staleness
+        sidx = paths.stem_clips_index()
+        out["stem_clips"] = 0
+        out["stem_dataset_stale"] = False
+        if sidx.exists():
+            try:
+                si = json.loads(sidx.read_text(encoding="utf-8"))
+                out["stem_clips"] = si.get("clip_count", 0)
             except json.JSONDecodeError:
                 pass
         # Stale if any included track has no clips, or the clip index predates
-        # manifest edits (captions/removals changed after preparing) or a stem
-        # training selection changed after preparing.
+        # manifest edits (captions/removals changed after preparing).
         included_now = {t["relpath"] for t in tracks if t.get("included", True)}
         missing = included_now - prepared
         out["prepare_stale"] = bool(missing) or (
             idx.exists() and manifest_path.stat().st_mtime > idx.stat().st_mtime)
+        # stem dataset stale if a training selection (meta.json) changed after
+        # the stems index was written, or stems are marked but never prepared
         stems_root = paths.stems_dir()
-        if not out["prepare_stale"] and idx.exists() and stems_root.is_dir():
-            idx_mtime = idx.stat().st_mtime
+        marked = 0
+        if stems_root.is_dir():
             for d in stems_root.iterdir():
                 mp = d / "meta.json"
-                if d.is_dir() and mp.exists() and mp.stat().st_mtime > idx_mtime:
-                    out["prepare_stale"] = True
-                    break
+                if not (d.is_dir() and mp.exists()):
+                    continue
+                try:
+                    meta = json.loads(mp.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    continue
+                if meta.get("training"):
+                    marked += 1
+                    if sidx.exists() and mp.stat().st_mtime > sidx.stat().st_mtime:
+                        out["stem_dataset_stale"] = True
+        out["stems_marked"] = marked
         out["tokens_cached"] = len(list(tokens_dir.glob("*.npy"))) if tokens_dir.is_dir() else 0
         return out
 
@@ -328,17 +345,21 @@ def create_app(manifest_path: str | Path | None = None,
             manifest = _load_manifest()
             result = prepare_library(manifest["tracks"], out_root=str(paths.clips_dir()),
                                      segment_s=30.0, progress=progress)
-            # merge stems marked for training (Stems tab) into the same index
+            # stems marked for training (Stems tab) form their OWN dataset —
+            # separate clip folder + index, so stem adapters are a distinct
+            # training line instead of mixing into mainline runs
             import hashlib
             stem_clips, keep = prepare_stems(paths.stems_dir(), manifest["tracks"],
-                                              paths.clips_dir(), progress=progress)
-            pruned = prune_stem_clips(paths.clips_dir(), keep)
-            all_clips = list(result["clips"]) + [asdict(c) for c in stem_clips]
-            write_clips_index(paths.clips_dir(), all_clips, segment_s=30.0)
+                                              paths.stem_clips_dir(), progress=progress)
+            pruned = prune_stem_clips(paths.stem_clips_dir(), keep)
+            stem_dicts = [asdict(c) for c in stem_clips]
+            write_clips_index(paths.stem_clips_dir(), stem_dicts, segment_s=30.0)
             # drop token caches for clips that no longer exist (removed tracks,
             # unmarked stems) so the cache never trains on stale audio
-            valid = {hashlib.sha1(c["path"].encode("utf-8")).hexdigest()[:16]
-                     for c in all_clips}
+            valid = ({hashlib.sha1(c["path"].encode("utf-8")).hexdigest()[:16]
+                      for c in result["clips"]}
+                     | {hashlib.sha1(c["path"].encode("utf-8")).hexdigest()[:16]
+                        for c in stem_dicts})
             dropped_tokens = 0
             if paths.tokens_dir().is_dir():
                 for t in paths.tokens_dir().glob("*.npy"):
@@ -350,15 +371,24 @@ def create_app(manifest_path: str | Path | None = None,
             if dropped_tokens:
                 progress(f"pruned {dropped_tokens} stale token caches")
             if stem_clips:
-                progress(f"{len(stem_clips)} stem clips added from marked training stems")
+                progress(f"{len(stem_clips)} stem clips prepared as a separate "
+                         f"stems dataset (train with Dataset: Marked stems)")
             with jobs_lock:
                 state["jobs"][job_id]["status"] = "tokenizing"
             tok = tokenize_clips(progress=progress)
+            new_tokens = tok.get("new", 0)
+            if stem_dicts:
+                stem_tok = tokenize_clips(clips_index_path=paths.stem_clips_index(),
+                                          progress=progress)
+                new_tokens += stem_tok.get("new", 0)
             with jobs_lock:
                 state["jobs"][job_id].update(
                     status="done",
-                    metadata={"clip_count": len(all_clips),
-                              "stem_clip_count": len(stem_clips), **tok})
+                    metadata={"clip_count": result.get("clip_count", 0),
+                              "stem_clip_count": len(stem_clips),
+                              "new": new_tokens,
+                              "tokens_cached": len(list(paths.tokens_dir().glob("*.npy")))
+                              if paths.tokens_dir().is_dir() else 0})
         except Exception as e:
             with jobs_lock:
                 state["jobs"][job_id].update(status="error", error=str(e)[-500:])
@@ -781,6 +811,8 @@ def create_app(manifest_path: str | Path | None = None,
             meta = train_lora(
                 name=req.name, steps=req.steps, lr=req.lr,
                 rank=req.rank, batch_size=req.batch_size,
+                clips_index_path=(paths.stem_clips_index()
+                                  if req.dataset == "stems" else None),
                 base_model=base, progress=progress,
                 should_stop=lambda: cancel_ev.is_set())
             if meta.get("cancelled"):
@@ -879,9 +911,13 @@ def create_app(manifest_path: str | Path | None = None,
 
     @app.post("/api/train")
     def start_train(req: TrainRequest):
-        clips_index = paths.clips_index()
+        clips_index = (paths.stem_clips_index() if req.dataset == "stems"
+                       else paths.clips_index())
         if not clips_index.exists():
-            raise HTTPException(409, "No prepared clips yet — prepare the library first")
+            raise HTTPException(
+                409, "No stem clips prepared — mark stems on the Stems tab and run "
+                     "Prepare & tokenize first" if req.dataset == "stems"
+                else "No prepared clips yet — prepare the library first")
         with jobs_lock:
             if state["train_busy"]:
                 raise HTTPException(409, "Another training run is already in progress")

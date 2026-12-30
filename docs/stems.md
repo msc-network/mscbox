@@ -50,11 +50,12 @@ The **Stems** tab is the library browser for every split on disk (Spectrasonics-
 
 - **Stem type filter** — All / vocals / drums / bass / other / reverb; shows only splits
   containing that stem.
-- **Training selection** — pick a stem type, then tick the checkbox that appears on each
-  split's matching chip to mark it as training material (stored in the split's `meta.json`).
+- **Training selection** — click any stem chip to mark/unmark that stem as training
+  material (stored in the split's `meta.json`).
   *Select all visible* marks the filtered stem on every split shown; *Clear selection* unmarks
-  everything. Marked stems join the dataset on the next **Prepare & tokenize** (see the
-  retraining guide's *Training on stems* section).
+  everything. Marked stems are prepared into a separate stems dataset on the next
+  **Prepare & tokenize** and train as dedicated stem adapters (see the retraining guide's
+  *Training on stems* section).
 - Per-split actions: 🎚 open the stems player, ↻ re-split (opens the split dialog),
   📂 open the folder, 🗑 delete the stems (the source audio stays).
 

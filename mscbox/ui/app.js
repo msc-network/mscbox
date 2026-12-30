@@ -261,6 +261,8 @@ function togglePreview(t, btn) {
 async function clearCaption(t, inp) {
   inp.value = "";
   await patchTrack(t.index, { caption: "" }, null);
+  const clr = inp.closest("tr")?.querySelector(".danger-clear");
+  if (clr) clr.disabled = true;
 }
 
 async function patchTrack(index, update, rowEl) {
@@ -295,10 +297,18 @@ function flashSaveStatus(msg) {
   saveTimer = setTimeout(() => (el.textContent = ""), 2000);
 }
 
-// persistent status in the always-visible toolbar — for long-running jobs
+// persistent status in the always-visible toolbar — for long-running jobs.
+// Mirrored into a floating box so progress stays visible when the page is
+// scrolled away from the toolbar.
 function jobStatus(msg) {
   clearTimeout(saveTimer);
   $("#save-status").textContent = msg || "";
+  const fl = $("#float-status");
+  if (fl) {
+    fl.textContent = msg || "";
+    fl.hidden = !msg;
+    fl.classList.toggle("err", /error|failed|✗/i.test(msg || ""));
+  }
 }
 
 $("#filter").addEventListener("input", renderTracks);
@@ -449,6 +459,11 @@ async function autoCaptionTrack(t, rowEl) {
         // refresh just this row's caption input + mined tags
         const inp = rowEl?.querySelector(".caption-cell input");
         if (inp) { inp.value = t.caption ?? ""; inp.classList.add("saved"); setTimeout(() => inp.classList.remove("saved"), 900); }
+        // re-arm the row's clear-caption button — a caption that just landed
+        // (e.g. low-confidence CLAP replaced by a MOSS run) must be clearable
+        // without a page refresh
+        const clr = rowEl?.querySelector(".danger-clear");
+        if (clr) clr.disabled = !(t.caption ?? "");
         const tagRow = rowEl?.querySelector(".track-tags");
         if (tagRow) fillTagRow(tagRow, t);
         jobStatus("");
@@ -1457,9 +1472,8 @@ function updateStemsStats() {
   $("#stems-tab-stats").textContent =
     `${stemsTabData.length} split${stemsTabData.length === 1 ? "" : "s"} · ` +
     `${totalStems} stem${totalStems === 1 ? "" : "s"} · ${selected} marked for training`;
-  $("#stems-select-info").textContent = stemsTabFilter
-    ? `tick a stem to mark that split's "${stemsTabFilter}" as training material`
-    : "filter by a stem type to tick stems, or open a split";
+  $("#stems-select-info").textContent =
+    "click a stem chip to mark/unmark it as training material";
 }
 
 function renderStemsTab() {
@@ -1505,18 +1519,14 @@ function stemSplitRow(entry) {
   for (const s of entry.stems) {
     const chip = document.createElement("span");
     chip.className = "chip stem-chip" + (training.has(s.name) ? " selected" : "");
-    if (stemsTabFilter && s.name === stemsTabFilter) {
-      const cb = document.createElement("input");
-      cb.type = "checkbox";
-      cb.checked = training.has(s.name);
-      cb.title = `Mark this ${s.name} stem as training material`;
-      cb.addEventListener("change", () => toggleStemTraining(entry, s.name, cb.checked, chip));
-      chip.appendChild(cb);
-    }
+    // clicking a stem chip toggles its training selection directly — no
+    // filter-then-tick dance; 🎚 still opens the player
     const lbl = document.createElement("span");
     lbl.textContent = s.name;
-    lbl.title = "Open in the stems player";
-    lbl.addEventListener("click", () => renderStemsModal(entry));
+    lbl.title = training.has(s.name)
+      ? "Click to unmark this stem as training material"
+      : `Click to mark this ${s.name} stem as training material`;
+    lbl.addEventListener("click", () => toggleStemTraining(entry, s.name, !training.has(s.name), chip));
     chip.appendChild(lbl);
     chips.appendChild(chip);
   }
@@ -1549,11 +1559,21 @@ async function toggleStemTraining(entry, stem, include, chip) {
     });
     if (!res.ok) throw new Error((await res.json()).detail || res.statusText);
     entry.training = (await res.json()).training || [];
-    if (chip) chip.classList.toggle("selected", include);
+    if (chip) setChipTraining(chip, stem, include);
     updateStemsStats();
   } catch (e) {
-    if (chip) chip.classList.toggle("selected", !include);   // revert
+    if (chip) setChipTraining(chip, stem, !include);   // revert
     $("#stems-select-info").textContent = `could not update: ${e.message}`;
+  }
+}
+
+function setChipTraining(chip, stem, selected) {
+  chip.classList.toggle("selected", selected);
+  const lbl = chip.querySelector("span");
+  if (lbl) {
+    lbl.title = selected
+      ? "Click to unmark this stem as training material"
+      : `Click to mark this ${stem} stem as training material`;
   }
 }
 
@@ -2003,19 +2023,25 @@ async function updateStemTrainStatus() {
   const el = $("#stem-train-status");
   if (!el) return;
   try {
-    const d = await (await fetch("/api/stems")).json();
-    const splits = (d.stems || []).filter((s) => (s.training || []).length);
+    const [sd, st] = await Promise.all([
+      (await fetch("/api/stems")).json(),
+      (await fetch("/api/status")).json(),
+    ]);
+    const splits = (sd.stems || []).filter((s) => (s.training || []).length);
     const marked = splits.reduce((n, s) => n + s.training.length, 0);
     if (marked) {
+      const stale = st.stem_dataset_stale || !st.stem_clips;
       el.innerHTML =
-        `🎛 <b>${marked}</b> stem${marked === 1 ? "" : "s"} marked for training across ` +
-        `${splits.length} split${splits.length === 1 ? "" : "s"} — they join the dataset ` +
-        `on the next <b>Prepare &amp; tokenize</b>. Pick more on the ` +
-        `<a href="#/stems">Stems tab</a>`;
+        `🎛 <b>${marked}</b> stem${marked === 1 ? "" : "s"} marked across ` +
+        `${splits.length} split${splits.length === 1 ? "" : "s"} — train a dedicated ` +
+        `stem adapter with <b>Dataset: Marked stems</b>` +
+        (stale
+          ? ` — <b>run Prepare &amp; tokenize first</b>`
+          : ` (${st.stem_clips} clips prepared)`);
     } else {
       el.innerHTML =
-        `No stems marked for training — MusicGen can also train on individual ` +
-        `elements you pick on the <a href="#/stems">Stems tab</a> (optional)`;
+        `No stems marked for training — pick some on the <a href="#/stems">Stems tab</a> ` +
+        `to train a dedicated stem adapter (optional)`;
     }
   } catch { el.textContent = ""; }
 }
@@ -2108,6 +2134,7 @@ function renderAdapters(adapters) {
   for (const a of adapters) {
     const meta = a.metadata || {};
     const ace = a.engine === "acestep";
+    const stemTrained = String(meta.dataset?.clips_index || "").includes("stem_clips");
     const tr = document.createElement("tr");
     const partial = meta.stopped_early && meta.steps_completed != null
       ? ` (${meta.steps_completed}/${meta.steps})` : "";
@@ -2116,7 +2143,8 @@ function renderAdapters(adapters) {
       ace ? `ACE-Step${meta.method ? ` (${String(meta.method).toUpperCase()})` : ""}` : "MusicGen",
       ace ? `${meta.epochs ?? "–"} ep${meta.stopped_early && meta.epochs_completed != null ? ` (${meta.epochs_completed} done)` : ""}${partial}`
           : `${meta.steps ?? "–"}${partial}`,
-      ace ? (meta.n_tracks != null ? `${meta.n_tracks} tracks` : "–") : (meta.dataset?.n_clips ?? "–"),
+      ace ? (meta.n_tracks != null ? `${meta.n_tracks} tracks` : "–")
+          : (meta.dataset?.n_clips != null ? `${meta.dataset.n_clips}${stemTrained ? " 🎛 stems" : ""}` : "–"),
       (meta.created_at || "").replace("T", " ").slice(0, 19),
     ];
     for (const c of cells) {
@@ -2283,6 +2311,7 @@ async function startTrain() {
     lr: +$("#train-lr").value,
     rank: +$("#train-rank").value,
     batch_size: +$("#train-batch").value,
+    dataset: $("#train-dataset")?.value === "stems" ? "stems" : "library",
   };
 
   try {
@@ -2366,7 +2395,7 @@ function showTab(name, pushHash = true) {
 }
 
 function tabFromHash() {
-  const m = /^#\/(library|train|generate|settings)$/.exec(location.hash);
+  const m = /^#\/(library|stems|train|generate|settings)$/.exec(location.hash);
   return m ? m[1] : null;
 }
 window.addEventListener("hashchange", () => {
@@ -3012,6 +3041,16 @@ function initTrainBase() {
   updateBaseHelp();
 }
 $("#train-base").addEventListener("change", () => { updateBaseHelp(); });
+
+// persist the training-dataset choice like the engine selection
+const TRAIN_DATASET_KEY = "mscbox-train-dataset";
+try {
+  const d = localStorage.getItem(TRAIN_DATASET_KEY);
+  if (d === "stems" || d === "library") $("#train-dataset").value = d;
+} catch {}
+$("#train-dataset").addEventListener("change", () => {
+  try { localStorage.setItem(TRAIN_DATASET_KEY, $("#train-dataset").value); } catch {}
+});
 $("#train-base").addEventListener("input", () => {
   $("#train-base").dataset.touched = "1"; // don't clobber a deliberate choice on tab switches
 });

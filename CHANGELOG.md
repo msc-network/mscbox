@@ -13,8 +13,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Split settings dialog** — every ✂ (and every re-split) now opens a dialog pre-filled with your global separation defaults, so you can accept or tweak model/quality/overlap per split instead of running once and re-running to change settings
 - **Global separation defaults in Settings → Stem separation** — separation model (incl. all three Stem Fission models), Stem Fission quality and demucs overlap now persist server-side (`sep_model` / `sep_quality` / `sep_overlap` in settings) and drive what the split dialog opens with
 - **Spectrogram in the stems player** — selecting a stem renders a log-frequency spectrogram (40 Hz–16 kHz) of it, so you can see what landed in each stem before using it
-- **Train on stems** — stems marked for training on the Stems tab now join the MusicGen dataset: Prepare & tokenize normalises, slices and tokenises every marked stem alongside the library, captioned `"<stem> stem"` plus the source track's caption when available. Changing a selection flips the dataset to stale; unmarked stems get their prepared clips and token caches pruned on the next prepare. The Train tab shows how many stems are marked at a glance (MusicGen engine only; ACE-Step trains on full tracks)
+- **Train on stems** — stems marked for training on the Stems tab form their own separate dataset (`data/stem_clips/`): Prepare & tokenize normalises, slices and tokenises every marked stem, captioned `"<stem> stem"` plus the source track's caption when available. A new **Dataset** selector on the Train tab (Library tracks / Marked stems, choice persisted) trains a dedicated stem adapter from the stems dataset only — mainline library adapters are untouched, and stem-trained adapters are marked 🎛 in the adapter list. Changing a selection flips the stems dataset to stale (the Train tab says so); unmarked stems get their prepared clips and token caches pruned on the next prepare (MusicGen engine only; ACE-Step trains on full tracks)
 - Docs and website updated: `docs/stems.md` and mscbox.com/stems.html rewritten for the Stems tab, split dialog, global settings, training selection and spectrogram; Stem Fission moved from "next" to shipped; retraining guide gains a *Training on stems* section
+
+### Fixed
+- `#/stems` links now actually navigate to the Stems tab (the hash router didn't know the tab existed)
+- A caption landing via single-track auto-captioning now re-arms that row's clear-caption button — previously it stayed disabled until a refresh (e.g. after replacing a low-confidence CLAP suggestion with MOSS); clearing a caption also re-disables the button immediately
+- Stem chips on the Stems tab toggle training selection on click directly — no more filter-then-tick dance (🎚 still opens the player); selected chips show a ✓
+- Long-job status (captioning progress etc.) now also appears in a floating, accent-bordered box pinned to the corner of the viewport, so it stays visible when scrolled away from the toolbar; errors render in red
 
 ## [0.2.0] - 2026-12-29
 

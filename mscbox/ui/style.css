@@ -484,9 +484,8 @@ button.danger:hover { border-color: #f7768e; color: #f7768e; }
   display: inline-flex; align-items: center; gap: 5px;
   text-transform: capitalize; cursor: pointer; user-select: none;
 }
-.chip.stem-chip input[type="checkbox"] {
-  accent-color: var(--accent); cursor: pointer; margin: 0;
-}
+/* selected (training-marked) chips get a check mark prefix */
+.chip.stem-chip.selected::before { content: "¹3 "; font-weight: 700; }
 .chip.stem-chip.selected {
   border-color: var(--accent); color: var(--accent);
   background: rgba(0, 148, 170, .10);
@@ -520,3 +519,21 @@ button.danger:hover { border-color: #f7768e; color: #f7768e; }
 .sep-form input[type="range"] { width: 100%; accent-color: var(--accent); }
 .sep-form p { margin: 0; }
 #sep-msg { margin-right: auto; align-self: center; }
+
+/* floating job status — fixed box so long-job progress stays visible
+   when the page is scrolled away from the toolbar */
+#float-status {
+  position: fixed; right: 18px; bottom: 18px; z-index: 900;
+  max-width: min(420px, calc(100vw - 36px));
+  background: var(--panel); color: var(--text);
+  border: 1px solid var(--accent); border-left: 4px solid var(--accent);
+  border-radius: 8px; padding: 10px 14px;
+  font-size: 12.5px; line-height: 1.45;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .35);
+  word-break: break-word;
+}
+#float-status[hidden] { display: none; }
+#float-status.err {
+  border-color: #f7768e; border-left-color: #f7768e; color: #f7768e;
+}
+html[data-theme="light"] #float-status { box-shadow: 0 6px 24px rgba(0, 0, 0, .15); }

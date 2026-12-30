@@ -50,24 +50,29 @@ before training, or the changes won't reach the next adapter.
 1. Normalises every included track (EBU R128, −16 LUFS) and resamples to 32 kHz
 2. Slices into ~30 s training segments (`data/clips/`)
 3. Caches EnCodec tokens per segment (`data/tokens/`) — skipped when already cached
-4. Adds every **stem marked for training** on the Stems tab (see below), then prunes
-   clip folders and token caches that no longer match the current library/selection
+4. Prepares every **stem marked for training** on the Stems tab into a *separate* stems
+   dataset (see below), then prunes clip folders and token caches that no longer match the
+   current library/selection
 
 All MusicGen sizes (small/medium) share the same 32 kHz tokenizer, so a token cache built on
 one base model works for the other without re-preparing.
 
 ### Training on stems
 
-Mark stems on the **Stems tab** (filter by stem type, tick the splits you want — or
-*Select all visible*). Marked stems join the dataset on the next **Prepare & tokenize**:
-each is normalised, sliced and tokenised exactly like a library track, with the caption
+Mark stems on the **Stems tab** — click any stem chip to mark/unmark it as training
+material (or use *Select all visible* with a stem-type filter). Marked stems form their
+**own separate dataset**: on the next **Prepare & tokenize** each is normalised, sliced
+and tokenised exactly like a library track into `data/stem_clips/`, with the caption
 `"<stem> stem"` plus the source track's caption when the split came from a library track
 (e.g. `"drums stem, dark techno music, warm nostalgic feeling"`).
 
-- Changing a training selection flips the dataset to *stale* — re-run Prepare & tokenize
-  before training so the change reaches the next adapter.
+On the Train tab, set **Dataset: Marked stems** to train a dedicated stem adapter from
+that dataset only — your mainline library adapters are untouched, and stem-trained
+adapters are marked 🎛 in the adapter list.
+
+- Changing a training selection flips the stems dataset to *stale* — the Train tab tells
+  you to re-run Prepare & tokenize before training.
 - Unmarking a stem prunes its prepared clips (and token cache) on the next prepare.
-- The Train tab shows how many stems are marked at a glance.
 - This is MusicGen-only for now; ACE-Step training uses full tracks + captions.
 
 Why train on stems? A drums-only adapter nudges the model's *rhythm/texture* preferences;

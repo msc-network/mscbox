@@ -85,24 +85,29 @@ mainly re-slices and refreshes the index — a few minutes for ~100 tracks, not 
 <li>Normalises every included track (EBU R128, −16 LUFS) and resamples to 32 kHz</li>
 <li>Slices into ~30 s training segments (<code>data/clips/</code>)</li>
 <li>Caches EnCodec tokens per segment (<code>data/tokens/</code>) — skipped when already cached</li>
-<li>Adds every <strong>stem marked for training</strong> on the Stems tab, then prunes clip
-folders and token caches that no longer match the current library or selection</li>
+<li>Prepares every <strong>stem marked for training</strong> on the Stems tab into a
+<em>separate</em> stems dataset, then prunes clip folders and token caches that no longer
+match the current library or selection</li>
 </ol>
 <p>All MusicGen sizes (small/medium) share the same 32 kHz tokenizer, so a token cache built on
 one base model works for the other without re-preparing.</p>
 </div>
 <div class="endpoint" id="training-on-stems">
 <h3>Training on stems <span class="badge-new">NEW</span></h3>
-<p>Mark stems on the <strong>Stems tab</strong> (filter by stem type, tick the splits you want — or
-<em>Select all visible</em>). Marked stems join the dataset on the next <strong>Prepare &amp;
-tokenize</strong>: each is normalised, sliced and tokenised exactly like a library track, with
-the caption <code>"&lt;stem&gt; stem"</code> plus the source track's caption when the split came from
-a library track (e.g. <code>"drums stem, dark techno music, warm nostalgic feeling"</code>).</p>
+<p>Mark stems on the <strong>Stems tab</strong> — click any stem chip to mark/unmark it as
+training material (or use <em>Select all visible</em> with a stem-type filter). Marked
+stems form their <strong>own separate dataset</strong>: on the next <strong>Prepare &amp;
+tokenize</strong> each is normalised, sliced and tokenised exactly like a library track into
+<code>data/stem_clips/</code>, with the caption <code>"&lt;stem&gt; stem"</code> plus the source
+track's caption when the split came from a library track (e.g. <code>"drums stem, dark
+techno music, warm nostalgic feeling"</code>).</p>
+<p>On the Train tab, set <strong>Dataset: Marked stems</strong> to train a dedicated stem
+adapter from that dataset only — your mainline library adapters are untouched, and
+stem-trained adapters are marked 🎛 in the adapter list.</p>
 <ul>
-<li>Changing a training selection flips the dataset to <em>stale</em> — re-run Prepare &amp;
-tokenize before training so the change reaches the next adapter.</li>
+<li>Changing a training selection flips the stems dataset to <em>stale</em> — the Train tab
+tells you to re-run Prepare &amp; tokenize before training.</li>
 <li>Unmarking a stem prunes its prepared clips and token cache on the next prepare.</li>
-<li>The Train tab shows how many stems are marked at a glance.</li>
 <li>MusicGen-only for now; ACE-Step training uses full tracks + captions.</li>
 </ul>
 <p><strong>Why train on stems?</strong> A drums-only adapter nudges the model's rhythm and texture

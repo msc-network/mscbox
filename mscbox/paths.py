@@ -89,6 +89,17 @@ def clips_index() -> Path:
     return clips_dir() / "clips.json"
 
 
+def stem_clips_dir() -> Path:
+    """Prepared training clips derived from stems marked for training
+    (kept separate from the library dataset so stem adapters are their own
+    training line, not mixed into mainline runs)."""
+    return data_dir() / "stem_clips"
+
+
+def stem_clips_index() -> Path:
+    return stem_clips_dir() / "clips.json"
+
+
 def tokens_dir() -> Path:
     """Cached EnCodec token arrays (.npy), shared across base models."""
     return data_dir() / "tokens"
