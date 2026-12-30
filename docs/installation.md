@@ -92,6 +92,11 @@ while no other mscbox instance is running.
 - **No ffmpeg?** — not required to install anything: mscbox uses your system ffmpeg
   when present, otherwise falls back to the binary bundled in the `imageio-ffmpeg`
   package (pulled in by `mscbox[ml]`).
+- **First Stem Fission split is slow to start** — the `stem-fission` package (not
+  on PyPI) is installed automatically the first time you use a Stem Fission model:
+  a one-time ~1 min download (GitHub tarball, via uv or a bootstrapped pip; no git
+  needed). Progress appears in the split's job feed. Contributors can pre-install it
+  with `uv pip install "stem-fission @ git+https://github.com/facebookresearch/stem-fission@68b464ecb92f6d6b60747e52a46279b77e401db5"`.
 
 ---
 

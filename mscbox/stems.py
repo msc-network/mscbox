@@ -59,6 +59,97 @@ def fission_available() -> bool:
         return False
 
 
+# Stem Fission is installed on first use, not shipped as a wheel dependency:
+# PyPI rejects direct-URL dependencies (git+https) in package metadata, so the
+# pin cannot live in the [ml] extra. The tarball form needs no git.
+STEM_FISSION_PIN = "68b464ecb92f6d6b60747e52a46279b77e401db5"
+STEM_FISSION_URL = (
+    "https://github.com/facebookresearch/stem-fission/archive/"
+    f"{STEM_FISSION_PIN}.tar.gz"
+)
+
+
+def _find_uv() -> str | None:
+    """Locate a uv executable (MSCBOX_UV → PATH → common user locations)."""
+    import os
+    import shutil
+    env = os.environ.get("MSCBOX_UV")
+    if env and Path(env).is_file():
+        return env
+    uv = shutil.which("uv")
+    if uv:
+        return uv
+    win = os.name == "nt"
+    for cand in (Path.home() / ".local" / "bin" / ("uv.exe" if win else "uv"),
+                 Path.home() / ".cargo" / "bin" / ("uv.exe" if win else "uv")):
+        if cand.is_file():
+            return str(cand)
+    return None
+
+
+def ensure_stem_fission(progress: Callable[[str], None] = lambda _: None) -> None:
+    """Make ``stem_fission`` importable, installing it on first use.
+
+    Uses uv when one can be found, otherwise bootstraps pip into the managed
+    environment via ensurepip (uv venvs ship without pip). Installation goes
+    through the GitHub release tarball, so git is not required.
+    """
+    import importlib
+    import subprocess
+    import sys
+
+    if fission_available():
+        return
+
+    uv = _find_uv()
+    if uv:
+        cmd = [uv, "pip", "install", "--python", sys.executable, STEM_FISSION_URL]
+        how = "uv"
+    else:
+        progress("bootstrapping pip into the mscbox environment (one-time)…")
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "ensurepip", "--default-pip", "--upgrade"],
+                capture_output=True, timeout=300)
+        except Exception:
+            pass  # pip may already exist; the install below will report back
+        cmd = [sys.executable, "-m", "pip", "install", STEM_FISSION_URL]
+        how = "pip"
+
+    progress(f"installing stem-fission package via {how} (one-time, first use)…")
+    try:
+        proc = subprocess.Popen(
+            cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+            text=True, errors="replace")
+    except OSError as exc:
+        raise RuntimeError(
+            f"could not start the stem-fission installer ({exc}) — install uv "
+            "(https://docs.astral.sh/uv/) and retry") from exc
+    tail: list[str] = []
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        line = line.rstrip()
+        if line:
+            tail.append(line[-200:])
+            del tail[:-6]
+            progress(line[-200:])
+    try:
+        proc.wait(timeout=1800)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        raise RuntimeError("stem-fission install timed out after 30 minutes")
+    if proc.returncode != 0:
+        raise RuntimeError(
+            "stem-fission install failed (exit "
+            f"{proc.returncode}): " + " | ".join(tail[-3:]))
+    importlib.invalidate_caches()
+    if not fission_available():
+        raise RuntimeError(
+            "stem-fission installed but is still not importable — last output: "
+            + " | ".join(tail[-3:]))
+    progress("stem-fission package ready ✓")
+
+
 def split_stems(
     src: Path,
     out_dir: Path,

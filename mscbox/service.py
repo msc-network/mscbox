@@ -1847,6 +1847,11 @@ def create_app(manifest_path: str | Path | None = None,
         try:
             with jobs_lock:
                 state["jobs"][job_id]["status"] = "separating"
+            if model.startswith("fission-"):
+                # not a wheel dependency (PyPI rejects direct-URL deps); it
+                # installs itself on first use and reports progress via the job
+                from .stems import ensure_stem_fission
+                ensure_stem_fission(progress)
             # a bare file name resolves inside the generated output folder;
             # anything else is treated as a path (e.g. a library track)
             src = output_dir / Path(source).name
@@ -1936,14 +1941,11 @@ def create_app(manifest_path: str | Path | None = None,
 
     @app.post("/api/stems")
     def start_stems(req: StemsRequest):
-        from .stems import demucs_available, fission_available
-        if req.model.startswith("fission-"):
-            if not fission_available():
-                raise HTTPException(
-                    503, "Stem Fission needs the 'stem-fission' package — "
-                         "install it with: uv pip install "
-                         "'stem-fission @ git+https://github.com/facebookresearch/stem-fission'")
-        elif not demucs_available():
+        from .stems import demucs_available
+        # stem-fission is not a wheel dependency (PyPI rejects direct-URL
+        # deps); it installs itself on first use inside the job, so the only
+        # preflight check here is for demucs.
+        if not req.model.startswith("fission-") and not demucs_available():
             raise HTTPException(
                 503, "Stem splitting needs the 'demucs' package — "
                      "install it with: uv pip install demucs")

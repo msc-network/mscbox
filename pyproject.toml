@@ -39,9 +39,12 @@ ml = [
     "tiktoken",
     # stem separation (MIT; weights download on first use)
     "demucs>=4.0",
-    # Stem Fission — Meta's SOTA separation model (MIT; pinned commit;
-    # weights download on first use into the mscbox models folder)
-    "stem-fission @ git+https://github.com/facebookresearch/stem-fission@68b464ecb92f6d6b60747e52a46279b77e401db5",
+    # NOTE: Stem Fission (Meta's SOTA separation model, MIT) is installed on
+    # first use by mscbox itself — PyPI rejects direct-URL (git+https)
+    # dependencies in wheel metadata, so the pin cannot live in this extra.
+    # End users get it automatically (GitHub tarball, no git required).
+    # Contributors can pre-install with:
+    #   uv pip install "stem-fission @ git+https://github.com/facebookresearch/stem-fission@68b464ecb92f6d6b60747e52a46279b77e401db5"
 ]
 app = [
     "fastapi",
