@@ -6,7 +6,7 @@
 > already ships (library manifest, stems, combine tray, jobs infra, sidecar
 > metadata). Extends and supersedes the Phase 3 sketch in `V02_ROADMAP.md`.
 >
-> Status: **proposal — awaiting sign-off on the open questions in §8.**
+> Status: **signed off — §8 decisions locked (2026-12-30); Phase A ready to build.**
 
 ---
 
@@ -113,7 +113,7 @@ of the app):
   waveforms; A/B loop brace; drag-and-drop from pool via pointer events.
 - **Inspector**: numeric trim (start/end), gain, fade-in/out, stretch mode,
   source path/hash, "open in stems player".
-- **Project model** (JSON, `data/projects/<name>.mscproj`):
+- **Project model** (JSON, `data/projects/<name>.boxp`):
 
 ```json
 {
@@ -152,7 +152,7 @@ Acceptance criteria:
 - [ ] Multi-track synchronised playback (Web Audio, see §6); waveform display per clip
 - [ ] Basic zoom / horizontal scroll
 - [ ] **Mixdown export** to WAV via server-side render job → lands in Recent generations with sidecar
-- [ ] **Project save/load** as JSON (`.mscproj`); project list in the tab
+- [ ] **Project save/load** as JSON (`.boxp`); project list in the tab
 
 ### Phase B — make it pleasant
 
@@ -166,7 +166,7 @@ Acceptance criteria:
 ### Phase C — MIDI & sampling
 
 - [ ] **MIDI tracks**: piano-roll editor (canvas), draw/move/quantise notes, `.mid` import (`mido`, MIT)
-- [ ] **Instrument rendering**: FluidSynth + a SoundFont rendered server-side to WAV clips (preview via the same renderer; latency acceptable for arrangement work). Candidate font: GeneralUser GS (~15 MB) — licence check needed (§7)
+- [ ] **Instrument rendering**: FluidSynth + a SoundFont rendered server-side to WAV clips (preview via the same renderer; latency acceptable for arrangement work). **Soundfont plan (Q5)**: (a) Settings option to point at any user-owned `.sf2`/`.sf3`; (b) offer **GeneralUser GS** (261 presets + 13 drum kits, ~30 MB, Licence v2.0 — unrestricted use incl. commercial, fine to bundle/download) as the built-in default, downloaded on first use like models. Licence text to be added to THIRD_PARTY_NOTICES when bundled
 - [ ] **Sampler**: pool audio → pitched playback per MIDI note (slice-to-keys later)
 - [ ] **Voice**: SVC onto vocal stems (SoulX-Singer candidate from the v0.2 roadmap) + ACE-Step lyrics flow feeding Arrange clips
 
@@ -209,10 +209,21 @@ the downbeat; optional count-in.
 | `playbackRate` (tape) | pitch shifts | free | — | instant knob, rough ideas |
 | ffmpeg `atempo` (+chain >2×) | decent, pitch-preserved | fast | LGPL/GPL per build | likely already available; artifacts at extremes |
 | librosa phase-vocoder | decent | slow (pure Python) | ISC | no native deps |
-| **Rubberband CLI** | best (industry std) | subprocess | GPL-3 (fine as separate process, like ffmpeg) | optional download, like models |
+| **Bungee CLI** | very good (phase-vocoder; published A/B comparisons) | subprocess | MPL-2.0 | **chosen high-quality option** — see below |
+| Rubberband CLI | best (industry std) | subprocess | GPL-3 (fine as separate process, like ffmpeg) | kept as fallback if Bungee's CLI proves insufficient |
 
-Recommendation: default to ffmpeg/librosa (zero new heavy deps), offer
-Rubberband as an optional high-quality toggle downloaded on first use.
+**Decision (Q1): tape + ffmpeg `atempo` as the zero-friction defaults; Bungee as
+the optional high-quality engine, downloaded on first use.** Why Bungee over
+Rubberband: MPL-2.0 (more permissive than GPL-3), actively developed
+(v2.4.43, Dec 2026), and Ableton maintains their own fork
+([Ableton/bungee](https://github.com/Ableton/bungee)) — a strong industry
+signal. Bungee is C++-only (no Python bindings) and ships source tarballs,
+so distribution follows the models pattern: build its small CLI
+(`cmd/main.cpp`, streaming mode) as part of mscbox's existing 4-target
+release CI and fetch the per-platform binary on first use. Also worth a
+spike: [JeffreyCA/bungee-web](https://github.com/JeffreyCA/bungee-web) —
+Bungee packaged as a WASM AudioWorklet (MIT) — for pitch-preserved
+*real-time preview* stretching; young project (0★), experimental only.
 
 **Mixdown export — server-side render (numpy + soundfile)** as the source of
 truth: positions, trims, gains, fades, pan applied deterministically → WAV.
@@ -222,7 +233,9 @@ existing jobs infra with progress. Revisit in Phase D when FX/automation
 arrive (port FX to Python DSP, or switch preview to `OfflineAudioContext`
 renders for parity).
 
-**Project format** — JSON `.mscproj` (§4), human-editable like Reaper's .RPP,
+**Project format** — JSON `.boxp` (§4; extension chosen per Q3 — zero
+collisions found in GitHub code search or file-extension databases; `.boxproj`
+noted as fallback), human-editable like Reaper's .RPP,
 versioned for migrations, media by path+sha256. Save/load endpoints follow the
 existing metadata save/load pattern.
 
@@ -239,22 +252,49 @@ existing metadata save/load pattern.
    incremental on new files).
 4. **FluidSynth + SoundFont licensing** (GeneralUser GS terms; FluidR3) and
    render fidelity for the MIDI phase.
-5. **Rubberband CLI distribution** on Windows/Linux (download-on-first-use
-   pattern already exists for models).
+5. **Bungee CLI distribution** — build `cmd/main.cpp` in the release CI matrix
+   (Windows/Linux/macOS) and download on first use (pattern already exists for
+   models); verify the CLI can do file→file `atempo`-style renders. Fallback:
+   Rubberband CLI. Optional second spike: **bungee-web** (WASM AudioWorklet)
+   for real-time pitch-preserved preview.
 
 ---
 
-## 8. Open questions (need your call)
+## 8. Decisions (resolved 2026-12-30)
 
-1. **Time stretch default**: ffmpeg/librosa now + optional Rubberband later — OK?
-2. **Server-side mixdown** as the export source of truth (preview parity by construction) — OK?
-3. **Project extension**: `.mscproj` — fine, or plain `.json`?
-4. **Combine tray**: keep alongside Arrange short-term (it's a handy 1-D
-   shortcut), or retire once Arrange ships?
-5. **MIDI soundfont**: bundle a small permissive one (~15 MB) or let users pick?
-6. **Phase A scope**: anything you'd add or cut? (e.g. ripple editing, region
-   blocks, recording are all deliberately later.)
-7. **Tab name**: "Arrange"?
+1. **Time stretch default** — ✅ tape (`playbackRate`) + ffmpeg `atempo` as
+   zero-friction defaults; **Bungee** (user suggestion) chosen as the optional
+   high-quality engine — MPL-2.0, active, Ableton fork; CLI built in our release
+   CI, downloaded on first use. Rubberband kept as fallback. See §6.
+
+2. **Server-side mixdown** as the export source of truth — ✅ approved
+   ("bouncing audio is a normal operation for a DAW").
+
+3. **Project extension** — ✅ **`.boxp`** (user's first choice; collision check:
+   0 GitHub code-search hits, not listed in file-extension databases; `.boxproj`
+   remains the documented fallback).
+
+4. **Combine tray** — ✅ kept alongside Arrange as the quick 1-D shortcut; no
+   work on it for now ("not worry about that for the time being").
+
+5. **MIDI soundfont** — decided as a two-track plan (see Phase C): users can
+   point at any owned `.sf2`/`.sf3`, **and** GeneralUser GS is offered as a
+   built-in default download. *Use case explained:* in Phase C, MIDI tracks in
+   Arrange hold piano-roll notes; FluidSynth renders those notes through a
+   SoundFont (an instrument sample bank — GeneralUser GS has 261 presets + 13
+   drum kits) to real audio clips on the timeline. That's what lets you sketch
+   and arrange with actual instrument sounds — piano, drums, strings — without
+   any VSTs. Without a soundfont the MIDI track is silent. GeneralUser GS
+   Licence v2.0 permits unrestricted use incl. commercial and bundling.
+
+6. **Phase A scope** — ✅ stays as specced. Terms glossary (Cubase equivalents,
+   per the user's note): *ripple editing* = moving/trimming one clip
+   automatically shifts everything after it (Cubase has this too — deliberately
+   later); *region blocks* = named ranges for rearranging chunks (Cubase
+   *Regions*, Ableton arrangement markers — later); *recording* = mic input +
+   comping/takes (later).
+
+7. **Tab name** — ✅ **"Arrange"**.
 
 ---
 
