@@ -1,0 +1,262 @@
+# Arrange — DAW research & feature spec (v0.4 candidate)
+
+> Research document for the **Arrange** tab: a timeline DAW inside mscbox where
+> the Library, generations and stems act as the media pool. Researched against
+> the conventions of Ableton Live, Reaper and Cubase, and against what mscbox
+> already ships (library manifest, stems, combine tray, jobs infra, sidecar
+> metadata). Extends and supersedes the Phase 3 sketch in `V02_ROADMAP.md`.
+>
+> Status: **proposal — awaiting sign-off on the open questions in §8.**
+
+---
+
+## 1. Goal & non-goals
+
+**Goal:** a new top-level **Arrange** tab where every piece of audio mscbox can
+produce or hold (library tracks, generations, individual stems) can be dragged
+onto a multi-track timeline, trimmed, looped, stretched, mixed and exported —
+plus a metronome and project save/load. Later phases add MIDI, sampling and
+real plugin hosting.
+
+**Non-goals (for now):** full recording-DAW parity (mic recording, comping),
+video, an Ableton-style session/launch view (stays future work — it reuses the
+same engine), VST hosting in the MVP.
+
+**Framing:** mscbox is already a *pool → render* system — the combine tray
+stitches clips linearly into one file. Arrange generalises that from 1-D
+concatenation to 2-D placement (tracks × time) with non-destructive edits.
+
+---
+
+## 2. What standard DAWs share (research)
+
+Ableton Live, Reaper and Cubase differ in philosophy (performance-vs-linear,
+maximal customisation, media-pool/arranger respectively) but converge on a
+stable "standard DAW contract". Anything we build should feel familiar against
+this contract:
+
+| # | Convention | Ableton | Reaper | Cubase | mscbox equivalent today |
+|---|---|---|---|---|---|
+| 1 | **Transport** — play/stop/loop, position in bars:beats, BPM tempo | ✓ | ✓ | ✓ | none (per-clip playback only) |
+| 2 | **Typed tracks** — audio/MIDI/instrument/return, each with gain/pan/mute/solo + FX slot | ✓ devices | ✓ | ✓ | none → build |
+| 3 | **Timeline** — time horizontal, tracks vertical, clips placed at positions | ✓ | ✓ | ✓ | none → build |
+| 4 | **Non-destructive clips** — reference media + start offset + length + gain/fades + stretch mode | ✓ clips | ✓ items | ✓ | combine tray is destructive (bakes a new wav) |
+| 5 | **Regions/segments** — named ranges for rearranging blocks | arrangement markers | ✓ regions | ✓ arranger track/variables | none |
+| 6 | **Markers/locators** — A/B loop, punch in/out, cues | ✓ locators | ✓ markers | ✓ | none → build (A/B loop first) |
+| 7 | **Pool/browser** — all media reachable, drag onto timeline; metadata/tags | browser | media explorer | **Pool** | Library + Recent gens + Stems tabs (separate; no unified drag source) → unify |
+| 8 | **Snap/grid/quantise** — align to beats/bars, snap modes | ✓ | ✓ | ✓ | none |
+| 9 | **Mixer** — faders, sends, buses, master, metering | ✓ | ✓ | ✓ | none → per-track gain/pan first, sends later |
+| 10 | **Export/render** — mixdown to file, stem bounce, render-in-place | ✓ | ✓ | ✓ | combine (1-D mixdown) → generalise |
+| 11 | **Project file** — session doc referencing media by path/hash; all edits non-destructive | .als | .RPP (text!) | .cpr + Pool | sidecar metadata pattern → JSON project |
+| 12 | **Undo/redo** across every edit | ✓ | ✓ | ✓ | none → build |
+
+Notable specifics worth stealing:
+
+- **Cubase's Pool** is exactly the user's idea: one explicit media collection
+  the project draws from. Our Library manifest + stems tree *is* the pool; it
+  just needs to be draggable.
+- **Reaper's items** are the cleanest clip model: source file + offset +
+  length + takes. Adopt verbatim as our clip schema (minus takes for now).
+- **Ableton's warp modes** (beats / tones / productive…) are the reference for
+  time-stretch UX: a per-clip "stretch mode" (tape vs preserved-pitch vs
+  rhythmic) rather than one global setting.
+- **Reaper's .RPP is plain text** — validation that a JSON project file is
+  perfectly conventional (and ours can stay human-editable, matching the
+  existing save/load-metadata pattern).
+
+---
+
+## 3. Mapping onto mscbox assets
+
+| Arrange concept | Source in mscbox |
+|---|---|
+| Pool: music | Library manifest (`data/manifest.json`, 90+ tracks, captions) |
+| Pool: generations | `data/generated/` + sidecar metadata (prompt/seed/settings) |
+| Pool: stems | `data/stems/<split>/` + `meta.json` (source, model, training marks) — tree: track → split → stems |
+| Clip identity | path + sha256 (same pattern as caption export / gen metadata) |
+| Playback serving | `/files/{name}`, `/stems/{folder}/{file}` already exist |
+| Background work | jobs infra (`/api/jobs/{id}`, cancel, log streaming) — mixdowns & stretching run as jobs |
+| Quick stitch | combine tray stays as the 1-D shortcut; Arrange is the 2-D generalisation |
+
+---
+
+## 4. Information architecture
+
+**New top-level tab `Arrange` (`#/arrange`)**, alongside Library / Stems /
+Generate / Train / Settings. Layout (desktop-first, responsive like the rest
+of the app):
+
+```
+┌────────────────────────────────────────────────────────────────────┐
+│ transport: ▶ ■ ⟲ | pos 1.1 | 120 BPM | ♩ metronome | snap | zoom |
+│            project ▾ (new/open/save/export)                        │
+├──────────────┬─────────────────────────────────────────────────────┤
+│ POOL         │  ruler: |1|2|3|4|  (bars:beats)                    │
+│ ▸ Library    │  ┌─Track 1 ────────────────────────────────────┐   │
+│   92 tracks  │  │ [clip aaaa][clip bbbb]      A———————B loop │   │
+│ ▸ Generations│  ├─Track 2 ────────────────────────────────────┤   │
+│ ▸ Stems      │  │      [drums stem]                          │   │
+│   ▾ ABST001  │  │        [bass stem]                         │   │
+│     🥁drums  │  └─────────────────────────────────────────────┘   │
+│     🎸bass   │  inspector (selected clip): start/end, gain,       │
+│     🎤vocals │  fades, stretch mode, source info                  │
+└──────────────┴─────────────────────────────────────────────────────┘
+```
+
+- **Pool sidebar** lists Library / Generations / **Stems as a tree**: each
+  split expands to its stems (🥁 drums, 🎤 vocals, …) — drag either the whole
+  track or an individual stem. "Enable" = the split exists on disk (already
+  true); the tree just surfaces it. Search/filter reuses library patterns.
+- **Timeline**: canvas-rendered (matches the existing dark UI and the
+  spectrogram work; avoids a heavy dependency). Ruler in bars:beats at the
+  project BPM; track headers (name, mute/solo, gain); clip lanes with
+  waveforms; A/B loop brace; drag-and-drop from pool via pointer events.
+- **Inspector**: numeric trim (start/end), gain, fade-in/out, stretch mode,
+  source path/hash, "open in stems player".
+- **Project model** (JSON, `data/projects/<name>.mscproj`):
+
+```json
+{
+  "version": 1, "name": "song-sketch-1", "bpm": 120,
+  "loopAB": {"a": 0.0, "b": 16.0},
+  "tracks": [
+    {"id": "t1", "name": "Beat", "gain": 0.9, "pan": 0.0, "mute": false,
+     "clips": [
+       {"id": "c1", "src": "generated/x.wav", "sha256": "…",
+        "start": 0.0, "length": 8.0, "srcOffset": 0.0,
+        "gain": 1.0, "fadeIn": 0.05, "fadeOut": 0.2,
+        "stretch": {"mode": "off", "rate": 1.0, "pitch": true}}
+     ]}
+  ],
+  "master": {"gain": 1.0}
+}
+```
+
+  Media referenced by path + hash (irrefutable, same as caption export). The
+  project never modifies source files — all edits live in the JSON.
+
+---
+
+## 5. Phased feature spec
+
+### Phase A — Arrange MVP  *(the "decent DAW interface" milestone)*
+
+Acceptance criteria:
+
+- [ ] New **Arrange** tab; project create / open / auto-restore last session
+- [ ] Pool sidebar: Library, Generations, Stems **tree** (track → split → stems); drag any item onto the timeline
+- [ ] Add / remove / rename tracks; mute + solo per track
+- [ ] Clips: drag to move, drag edges (and numeric inspector) to **trim start/end**, per-clip gain, default small fades
+- [ ] **A/B loop markers** + looped playback; position readout in bars:beats
+- [ ] **Metronome**: click at project BPM with downbeat accent, count-in option, "click only in loop" option
+- [ ] Multi-track synchronised playback (Web Audio, see §6); waveform display per clip
+- [ ] Basic zoom / horizontal scroll
+- [ ] **Mixdown export** to WAV via server-side render job → lands in Recent generations with sidecar
+- [ ] **Project save/load** as JSON (`.mscproj`); project list in the tab
+
+### Phase B — make it pleasant
+
+- [ ] **Time stretch** per clip: rate + pitch-preserve (offline server-side render; see §6 options) and a "tape mode" (instant `playbackRate`, pitch shifts) as the cheap knob
+- [ ] Snap to grid (beat/bar), quantise moves; track height & clip colour/labels
+- [ ] **Undo/redo** (command stack over project state)
+- [ ] Project browser: list / rename / duplicate / delete projects
+- [ ] Stem bounce (export each track separately) + pan in mixdown
+- [ ] Crossfade handling for overlapping clips on one track
+
+### Phase C — MIDI & sampling
+
+- [ ] **MIDI tracks**: piano-roll editor (canvas), draw/move/quantise notes, `.mid` import (`mido`, MIT)
+- [ ] **Instrument rendering**: FluidSynth + a SoundFont rendered server-side to WAV clips (preview via the same renderer; latency acceptable for arrangement work). Candidate font: GeneralUser GS (~15 MB) — licence check needed (§7)
+- [ ] **Sampler**: pool audio → pitched playback per MIDI note (slice-to-keys later)
+- [ ] **Voice**: SVC onto vocal stems (SoulX-Singer candidate from the v0.2 roadmap) + ACE-Step lyrics flow feeding Arrange clips
+
+### Phase D — the proper stuff
+
+- [ ] **Built-in FX**: EQ / compressor / reverb / delay / limiter per track + master (Web Audio for preview; render parity via Python DSP or OfflineAudioContext — decide when we get there)
+- [ ] Sends / aux (return) tracks, buses
+- [ ] **VST3/CLAP hosting** via a native sidecar (Rust `vst3`/CLAP or JUCE host): CLAP first — simpler ABI, and our tooling already validates CLAP/VST3 plugins
+- [ ] Automation (clip/track parameters over time)
+- [ ] **Session/launch view** (Ableton-style performance mode) reusing the same engine + a Tauri MIDI bridge (`midir`) for controllers
+- [ ] Audio input recording + comping/takes
+
+---
+
+## 6. Technical design
+
+**Playback engine — Web Audio API** (works identically in browser mode and the
+Tauri webview):
+
+- Each clip = one `AudioBufferSourceNode` scheduled on the shared `AudioContext`
+  clock; trim = start-offset + duration on the node (non-destructive, free).
+- Transport uses the standard lookahead-scheduler pattern (timer ~25 ms,
+  schedule ~100 ms ahead) so loops, metronome and clips stay sample-locked.
+- Clips are fetched from the existing `/files/…` and `/stems/…` endpoints and
+  decoded lazily on first play (a 10-min stereo WAV ≈ 115 MB as AudioBuffer —
+  fine; very long projects get lazy decode + eviction).
+
+**Waveforms** — peaks precomputed server-side (min/max per pixel bucket,
+cached under `data/peaks/` keyed by file hash), drawn on canvas. Keeps the UI
+consistent with the spectrogram work and avoids wavesurfer.js per-clip DOM
+weight at high clip counts.
+
+**Metronome** — oscillator clicks scheduled on the transport clock; accent on
+the downbeat; optional count-in.
+
+**Time stretch options** (decision in §8):
+
+| Option | Quality | Cost | Licence | Notes |
+|---|---|---|---|---|
+| `playbackRate` (tape) | pitch shifts | free | — | instant knob, rough ideas |
+| ffmpeg `atempo` (+chain >2×) | decent, pitch-preserved | fast | LGPL/GPL per build | likely already available; artifacts at extremes |
+| librosa phase-vocoder | decent | slow (pure Python) | ISC | no native deps |
+| **Rubberband CLI** | best (industry std) | subprocess | GPL-3 (fine as separate process, like ffmpeg) | optional download, like models |
+
+Recommendation: default to ffmpeg/librosa (zero new heavy deps), offer
+Rubberband as an optional high-quality toggle downloaded on first use.
+
+**Mixdown export — server-side render (numpy + soundfile)** as the source of
+truth: positions, trims, gains, fades, pan applied deterministically → WAV.
+With no FX in Phase A/B this is *exactly* what the preview plays, so
+WYSIWYG holds trivially, and it scales to long projects and runs through the
+existing jobs infra with progress. Revisit in Phase D when FX/automation
+arrive (port FX to Python DSP, or switch preview to `OfflineAudioContext`
+renders for parity).
+
+**Project format** — JSON `.mscproj` (§4), human-editable like Reaper's .RPP,
+versioned for migrations, media by path+sha256. Save/load endpoints follow the
+existing metadata save/load pattern.
+
+---
+
+## 7. Spikes to validate before building
+
+1. **Multi-track sync & trim precision** in the Tauri webview on Windows
+   (WebView2), macOS (WKWebView) and Linux (WebKitGTK) — drift, start
+   latency, suspend/resume behaviour.
+2. **Decode performance** for long WAVs and many simultaneous clips (memory +
+   first-play latency); decide lazy-decode eviction thresholds.
+3. **Peaks precompute cost** over a 100-track library + stems (one-off job,
+   incremental on new files).
+4. **FluidSynth + SoundFont licensing** (GeneralUser GS terms; FluidR3) and
+   render fidelity for the MIDI phase.
+5. **Rubberband CLI distribution** on Windows/Linux (download-on-first-use
+   pattern already exists for models).
+
+---
+
+## 8. Open questions (need your call)
+
+1. **Time stretch default**: ffmpeg/librosa now + optional Rubberband later — OK?
+2. **Server-side mixdown** as the export source of truth (preview parity by construction) — OK?
+3. **Project extension**: `.mscproj` — fine, or plain `.json`?
+4. **Combine tray**: keep alongside Arrange short-term (it's a handy 1-D
+   shortcut), or retire once Arrange ships?
+5. **MIDI soundfont**: bundle a small permissive one (~15 MB) or let users pick?
+6. **Phase A scope**: anything you'd add or cut? (e.g. ripple editing, region
+   blocks, recording are all deliberately later.)
+7. **Tab name**: "Arrange"?
+
+---
+
+*See also: `V02_ROADMAP.md` (Phases 3–5), `stems.md` (splitting today),
+`your-influence.md` (adapters feeding the pool).*

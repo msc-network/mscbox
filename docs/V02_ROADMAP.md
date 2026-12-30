@@ -86,6 +86,12 @@ crossfade_ms. Library-track ✂ stem splitting also shipped alongside it.
 
 ## Phase 3 — Editor & Timeline DAW
 
+> **Superseded by [`arrange.md`](arrange.md)** — full DAW-convention research
+> (Ableton/Reaper/Cubase), the Arrange-tab information architecture, a phased
+> feature spec (MVP → time stretch/MIDI/sampling → VST hosting) and the
+> technical design. That document is the working spec; this section is kept as
+> the original sketch.
+
 **Goal (expanded vision):** a traditional timeline DAW inside mscbox — multiple
 addable tracks, drag-and-drop clips from the Library (generated or not), A/B
 loop markers, and export. Stems from Phase 1 layer onto separate tracks. Later:
