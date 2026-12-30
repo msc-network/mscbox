@@ -118,12 +118,19 @@
     <div class="train-panel">
       <h2>Fine-tune on your music</h2>
       <p class="muted">Train an adapter on your library. <b>MusicGen</b> trains on prepared, tokenized 30s clips;
-         <b>ACE-Step</b> trains LoRA/LoKr adapters directly on the full tracks using your captions.</p>
+         <b>ACE-Step</b> trains LoRA/LoKr adapters directly on the full tracks using your captions.
+         Either engine can train on just your <a href="#/stems">marked stems</a> — pick it under Dataset.</p>
       <div class="train-form">
         <label>Train engine
           <select id="train-engine" title="MusicGen: clip-based LoRA on the tokenized clip set. ACE-Step: LoRA/LoKr on full tracks — needs the ACE-Step engine installed under Settings → Engines.">
             <option value="musicgen">MusicGen (clip LoRA)</option>
             <option value="acestep">ACE-Step (full-track LoRA/LoKr)</option>
+          </select>
+        </label>
+        <label>Dataset
+          <select id="train-dataset" title="Which material to train on. Library: your included tracks. Marked stems: only the stems you ticked on the Stems tab — MusicGen trains from prepared clips (run Prepare &amp; tokenize first); ACE-Step stages the original stem wavs directly (no prepare needed).">
+            <option value="library">Library tracks</option>
+            <option value="stems">Marked stems</option>
           </select>
         </label>
         <label>Adapter name
@@ -153,19 +160,13 @@
               <option value="stereo-large">musicgen-stereo-large</option>
             </select>
           </label>
-          <label>Dataset
-            <select id="train-dataset" title="Which prepared clip set to train on. Library: your included tracks. Marked stems: only the stems you ticked on the Stems tab — produces a dedicated stem adapter (e.g. a drums-style adapter).">
-              <option value="library">Library tracks</option>
-              <option value="stems">Marked stems</option>
-            </select>
-          </label>
         </div>
       </div>
       <div id="train-ace-block" hidden>
-        <p class="muted small">Trains on the full tracks in your library using their captions — no prepare/tokenize needed.
-           LoKr converges in far fewer epochs than LoRA, but per-epoch time scales with your library size — start small, stop early; checkpoints save every few epochs so progress is never lost.</p>
+        <p class="muted small">Trains on your library tracks — or just your <b>marked stems</b> (Dataset above) — using their captions; no prepare/tokenize needed, the original wavs are staged as-is.
+           LoKr converges in far fewer epochs than LoRA, but per-epoch time scales with your dataset size — start small, stop early; checkpoints save every few epochs so progress is never lost.</p>
         <p class="muted small">⚠️ <b>Expectations:</b> ACE-Step training is much slower than MusicGen clip-LoRA, and early testing found large mixed libraries (90+ tracks) yield only subtle results even after 10 epochs — smaller, stylistically consistent subsets (~10–30 tracks) show adapters far more clearly. MusicGen remains the default engine because it yields quicker, more audible results. See the Retraining Guide's ACE-Step section for details.</p>
-        <p class="muted small">Training on <b id="train-ace-count">–</b> included tracks — exclude tracks in the Library (✕) to train on a subset. A stylistically consistent subset usually trains a more recognisable adapter than a mixed discography.</p>
+        <p class="muted small" id="train-ace-count-line">Training on <b id="train-ace-count">–</b> <span id="train-ace-count-note">included tracks — exclude tracks in the Library (✕) to train on a subset</span>. A stylistically consistent subset usually trains a more recognisable adapter than a mixed discography.</p>
         <div class="train-form">
           <label>Method
             <select id="train-ace-method">

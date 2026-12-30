@@ -89,6 +89,7 @@ class TrainRequest(BaseModel):
 class AceStepTrainRequest(BaseModel):
     name: str = Field(min_length=1, max_length=80, pattern=r"^[\w .-]+$")
     method: Literal["lora", "lokr"] = "lora"
+    dataset: Literal["library", "stems"] = "library"   # full tracks or the marked stems
     epochs: int = Field(default=500, ge=1, le=5000)
     lr: float | None = Field(default=None, gt=0.0, lt=1.0)  # null = method default
     batch_size: int = Field(default=1, ge=1, le=8)
@@ -282,7 +283,7 @@ def create_app(manifest_path: str | Path | None = None,
                 except (OSError, json.JSONDecodeError):
                     continue
                 if meta.get("training"):
-                    marked += 1
+                    marked += len(meta["training"])
                     if sidx.exists() and mp.stat().st_mtime > sidx.stat().st_mtime:
                         out["stem_dataset_stale"] = True
         out["stems_marked"] = marked
@@ -860,7 +861,12 @@ def create_app(manifest_path: str | Path | None = None,
             else:
                 port = st.get("port") or acestep.API_PORT
 
-            tracks = _load_manifest().get("tracks", [])
+            if req.dataset == "stems":
+                from .prepare import marked_stem_tracks
+                tracks = marked_stem_tracks(paths.stems_dir(),
+                                            _load_manifest().get("tracks", []))
+            else:
+                tracks = _load_manifest().get("tracks", [])
             meta = acestep_train.run_acestep_training(
                 name=req.name, method=req.method, port=port, tracks=tracks,
                 epochs=req.epochs, lr=req.lr, batch_size=req.batch_size,
@@ -894,9 +900,16 @@ def create_app(manifest_path: str | Path | None = None,
     @app.post("/api/acestep/train")
     def start_acestep_train(req: AceStepTrainRequest):
         tracks = _load_manifest().get("tracks", [])
-        n_inc = sum(1 for t in tracks if t.get("included", True) and t.get("path"))
-        if n_inc < 1:
-            raise HTTPException(409, "No included tracks in the library — scan a folder first")
+        if req.dataset == "stems":
+            from .prepare import marked_stem_tracks
+            if not marked_stem_tracks(paths.stems_dir(), tracks):
+                raise HTTPException(
+                    409, "No stems marked for training — mark some on the "
+                         "Stems tab first (click a stem chip)")
+        else:
+            n_inc = sum(1 for t in tracks if t.get("included", True) and t.get("path"))
+            if n_inc < 1:
+                raise HTTPException(409, "No included tracks in the library — scan a folder first")
         with jobs_lock:
             if state["train_busy"]:
                 raise HTTPException(409, "Another training run is already in progress")

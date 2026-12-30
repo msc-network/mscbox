@@ -102,13 +102,18 @@ tokenize</strong> each is normalised, sliced and tokenised exactly like a librar
 track's caption when the split came from a library track (e.g. <code>"drums stem, dark
 techno music, warm nostalgic feeling"</code>).</p>
 <p>On the Train tab, set <strong>Dataset: Marked stems</strong> to train a dedicated stem
-adapter from that dataset only — your mainline library adapters are untouched, and
-stem-trained adapters are marked 🎛 in the adapter list.</p>
+adapter from that material only — your mainline library adapters are untouched, and
+stem-trained adapters are marked 🎛 in the adapter list. Works with <strong>both
+engines</strong>:</p>
 <ul>
-<li>Changing a training selection flips the stems dataset to <em>stale</em> — the Train tab
-tells you to re-run Prepare &amp; tokenize before training.</li>
-<li>Unmarking a stem prunes its prepared clips and token cache on the next prepare.</li>
-<li>MusicGen-only for now; ACE-Step training uses full tracks + captions.</li>
+<li><strong>MusicGen</strong> trains from the prepared stem clips — run Prepare &amp; tokenize
+first. Changing a training selection flips the stems dataset to <em>stale</em> and the
+Train tab tells you to re-prepare. Unmarking a stem prunes its prepared clips and
+token cache on the next prepare.</li>
+<li><strong>ACE-Step</strong> stages the original stem wavs directly (full length) — <strong>no
+prepare needed</strong>. Same "&lt;stem&gt; stem" + source-caption captions, with BPM/key mined
+from the caption text as usual. Focused stem sets (e.g. only drums) are exactly the kind
+of small, consistent dataset ACE-Step adapters show best.</li>
 </ul>
 <p><strong>Why train on stems?</strong> A drums-only adapter nudges the model's rhythm and texture
 preferences; a vocals adapter biases vocal timbre. It's a finer-grained influence lever than

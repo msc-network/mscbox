@@ -53,9 +53,10 @@ The **Stems** tab is the library browser for every split on disk (Spectrasonics-
 - **Training selection** — click any stem chip to mark/unmark that stem as training
   material (stored in the split's `meta.json`).
   *Select all visible* marks the filtered stem on every split shown; *Clear selection* unmarks
-  everything. Marked stems are prepared into a separate stems dataset on the next
-  **Prepare & tokenize** and train as dedicated stem adapters (see the retraining guide's
-  *Training on stems* section).
+  everything. Marked stems train as dedicated stem adapters with either engine — MusicGen
+  (prepared into a separate stems dataset on the next **Prepare & tokenize**) or ACE-Step
+  (original wavs staged directly, no prepare needed); see the retraining guide's
+  *Training on stems* section.
 - Per-split actions: 🎚 open the stems player, ↻ re-split (opens the split dialog),
   📂 open the folder, 🗑 delete the stems (the source audio stays).
 

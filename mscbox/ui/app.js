@@ -2012,7 +2012,7 @@ async function loadStatus() {
     const el = $("#dataset-status");
     el.textContent = parts.join(" · ");
     const cEl = $("#train-ace-count");
-    if (cEl) cEl.textContent = s.included;
+    if (cEl) updateAceCountLine(s);
     el.classList.toggle("warn", s.prepare_stale && s.clips !== null || (!s.clips && s.included > 0));
     if (el.classList.contains("warn")) {
       el.textContent += " — dataset is stale, re-run “Prepare & tokenize”";
@@ -2290,6 +2290,7 @@ async function startTrain() {
   const numOr = (id) => { const v = $(id).value.trim(); return v === "" ? null : +v; };
   const body = ace ? {
     name,
+    dataset: $("#train-dataset")?.value === "stems" ? "stems" : "library",
     method: $("#train-ace-method").value,
     epochs: +$("#train-ace-epochs").value,
     lr: numOr("#train-ace-lr"),
@@ -3054,7 +3055,25 @@ try {
 } catch {}
 $("#train-dataset").addEventListener("change", () => {
   try { localStorage.setItem(TRAIN_DATASET_KEY, $("#train-dataset").value); } catch {}
+  loadStatus();   // refresh the ACE dataset-count line
 });
+
+// the ACE block's "Training on N …" line follows the Dataset selection
+function updateAceCountLine(s) {
+  const cEl = $("#train-ace-count");
+  const nEl = $("#train-ace-count-note");
+  if (!cEl) return;
+  const stems = $("#train-dataset")?.value === "stems";
+  if (stems) {
+    cEl.textContent = `${s.stems_marked ?? 0} marked stem${s.stems_marked === 1 ? "" : "s"}`;
+    if (nEl) nEl.textContent =
+      "from the Stems tab — staged as-is, no prepare needed; mark more there";
+  } else {
+    cEl.textContent = s.included;
+    if (nEl) nEl.textContent =
+      "included tracks — exclude tracks in the Library (✕) to train on a subset";
+  }
+}
 $("#train-base").addEventListener("input", () => {
   $("#train-base").dataset.touched = "1"; // don't clobber a deliberate choice on tab switches
 });

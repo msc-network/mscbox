@@ -88,8 +88,11 @@ def stage_dataset(tracks: list[dict], dest_root: Path, log: ProgressFn) -> dict:
         if not src.is_file():
             log(f"skip (missing on disk): {src.name}")
             continue
-        dest = root / src.name
-        stem = src.stem
+        # stage_name lets callers (stem training) give unique filenames when
+        # source names would collide (e.g. two splits both having vocals.wav)
+        name = str(t.get("stage_name") or src.name)
+        dest = root / name
+        stem = Path(name).stem
         try:
             os.link(src, dest)
             # hard links share the source's attributes — a read-only original

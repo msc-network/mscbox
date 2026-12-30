@@ -180,35 +180,29 @@ def _norm_path(p: str) -> str:
     return str(p).replace("\\", "/").rstrip("/").lower()
 
 
-def prepare_stems(
+def marked_stem_tracks(
     stems_root: str | Path,
     tracks: list[dict],
-    out_root: str | Path,
-    progress=print,
-    segment_s: float = 30.0,
-) -> tuple[list[ClipEntry], set[str]]:
-    """Prepare every stem marked as training material.
+) -> list[dict]:
+    """Every stem marked for training, as ready-to-use track dicts.
 
     Each split's ``meta.json`` may carry a ``"training"`` list of stem names
-    (set from the Stems tab). Every marked stem is normalised and sliced like
-    a library track into ``<out_root>/stem-<split>-<stem>/``; the caption is
-    derived from the stem type plus the source track's caption when the split
-    came from a library track. Returns (clips, used-directory-names) — the
-    directory names feed :func:`prune_stem_clips`.
+    (set from the Stems tab). Returns ``{"path", "caption", "stage_name"}``
+    per marked stem — ``stage_name`` is unique across splits
+    (``<split>__<stem>.wav``) so same-named stems never collide when staged.
+    The caption is the stem type plus the source track's caption when the
+    split came from a library track.
     """
     stems_root = Path(stems_root)
-    out_root = Path(out_root)
     cap_by_path: dict[str, str | None] = {}
     for t in tracks or []:
         cap = t.get("caption") or ", ".join(t.get("tags") or []) or None
         for key in (t.get("path"), t.get("relpath")):
             if key:
                 cap_by_path[_norm_path(key)] = cap
-
-    clips: list[ClipEntry] = []
-    used: set[str] = set()
+    out: list[dict] = []
     if not stems_root.is_dir():
-        return clips, used
+        return out
     for d in sorted(stems_root.iterdir()):
         meta_p = d / "meta.json"
         if not d.is_dir() or not meta_p.exists():
@@ -224,21 +218,46 @@ def prepare_stems(
         for stem in training:
             wav = d / f"{stem}.wav"
             if not wav.exists():
-                progress(f"  ! {d.name}/{stem}.wav is missing — skipped")
                 continue
-            out_dir = out_root / f"stem-{d.name}-{stem}"
-            used.add(out_dir.name)
-            progress(f"stem: {d.name} / {stem}")
-            try:
-                segs = prepare_track(wav, out_dir, segment_s=segment_s)
-            except RuntimeError as e:
-                progress(f"  ! {e}")
-                continue
-            caption = f"{stem} stem" + (f", {source_cap}" if source_cap else "")
-            for c in segs:
-                c.source_relpath = f"stems/{d.name}/{stem}.wav"
-                c.caption_source = caption
-                clips.append(c)
+            out.append({
+                "path": str(wav),
+                "caption": f"{stem} stem" + (f", {source_cap}" if source_cap else ""),
+                "stage_name": f"{d.name}__{stem}.wav",
+            })
+    return out
+
+
+def prepare_stems(
+    stems_root: str | Path,
+    tracks: list[dict],
+    out_root: str | Path,
+    progress=print,
+    segment_s: float = 30.0,
+) -> tuple[list[ClipEntry], set[str]]:
+    """Prepare every stem marked as training material (MusicGen clip set).
+
+    Every marked stem from :func:`marked_stem_tracks` is normalised and
+    sliced like a library track into ``<out_root>/stem-<split>-<stem>/``.
+    Returns (clips, used-directory-names) — the directory names feed
+    :func:`prune_stem_clips`.
+    """
+    out_root = Path(out_root)
+    clips: list[ClipEntry] = []
+    used: set[str] = set()
+    for item in marked_stem_tracks(stems_root, tracks):
+        split, stem = item["stage_name"][:-4].rsplit("__", 1)
+        out_dir = out_root / f"stem-{split}-{stem}"
+        used.add(out_dir.name)
+        progress(f"stem: {split} / {stem}")
+        try:
+            segs = prepare_track(Path(item["path"]), out_dir, segment_s=segment_s)
+        except RuntimeError as e:
+            progress(f"  ! {e}")
+            continue
+        for c in segs:
+            c.source_relpath = f"stems/{split}/{stem}.wav"
+            c.caption_source = item["caption"]
+            clips.append(c)
     return clips, used
 
 
