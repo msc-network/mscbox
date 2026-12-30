@@ -1526,7 +1526,11 @@ function stemSplitRow(entry) {
     lbl.title = training.has(s.name)
       ? "Click to unmark this stem as training material"
       : `Click to mark this ${s.name} stem as training material`;
-    lbl.addEventListener("click", () => toggleStemTraining(entry, s.name, !training.has(s.name), chip));
+    // read entry.training live at click time — the `training` set above is
+    // a render-time snapshot, so a second click would otherwise re-send
+    // "mark" instead of toggling off
+    lbl.addEventListener("click", () =>
+      toggleStemTraining(entry, s.name, !(entry.training || []).includes(s.name), chip));
     chip.appendChild(lbl);
     chips.appendChild(chip);
   }
