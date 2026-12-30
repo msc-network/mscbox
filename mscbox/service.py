@@ -986,7 +986,22 @@ def create_app(manifest_path: str | Path | None = None,
             else:
                 port = st.get("port") or acestep.API_PORT
 
-            # make sure the server has exactly the requested adapter loaded
+            # make sure the server has exactly the requested adapter loaded.
+            # Engine state can get wedged (e.g. a decoder left PEFT-wrapped by
+            # a training run) so unload/load may fail — a full server restart
+            # is the last-resort recovery, then retry once.
+            def restart_engine(reason: str) -> int:
+                job_log(f"{reason} — restarting the ACE-Step server…")
+                acestep.stop_server(state.get("acestep_proc"))
+                acestep.kill_port(port)
+                time.sleep(2.0)
+                state["acestep_proc"], state["acestep_port"] = None, None
+                proc2, port2 = acestep.start_server(root, log=job_log)
+                state["acestep_proc"], state["acestep_port"] = proc2, port2
+                p = port2 or acestep.API_PORT
+                acestep.ensure_model_ready(p, log=job_log)
+                return p
+
             if req.adapter:
                 from . import acestep_train
                 apath = acestep_train.adapter_path(req.adapter)
@@ -998,16 +1013,24 @@ def create_app(manifest_path: str | Path | None = None,
                 except acestep.AceStepError:
                     ls = {}
                 loaded_now = str(ls.get("active_adapter") or "")
-                if not ls.get("lora_loaded") or loaded_now != req.adapter:
+                already_active = bool(ls.get("lora_loaded")) and loaded_now == req.adapter
+                if not already_active:
                     job_log(f"loading adapter “{req.adapter}”…")
                     if ls.get("lora_loaded"):
                         try:
                             acestep.lora_unload(port)
-                        except acestep.AceStepError:
-                            pass
-                    acestep.lora_load(port, str(apath))
+                        except acestep.AceStepError as exc:
+                            port = restart_engine(f"adapter unload failed ({exc})")
+                    try:
+                        acestep.lora_load(port, str(apath))
+                    except acestep.AceStepError as exc:
+                        port = restart_engine(f"adapter load failed ({exc})")
+                        acestep.lora_load(port, str(apath))
                     if req.adapter_scale is not None:
-                        acestep.lora_scale(port, req.adapter_scale)
+                        try:
+                            acestep.lora_scale(port, req.adapter_scale)
+                        except acestep.AceStepError:
+                            job_log("warning: could not apply adapter scale — continuing")
             else:
                 try:
                     ls = acestep.lora_status(port)
@@ -1018,7 +1041,7 @@ def create_app(manifest_path: str | Path | None = None,
                     try:
                         acestep.lora_unload(port)
                     except acestep.AceStepError:
-                        pass
+                        port = restart_engine("adapter unload failed")
 
             used_seed = (req.seed if req.seed is not None
                          else int.from_bytes(uuid.uuid4().bytes[:4], "big"))

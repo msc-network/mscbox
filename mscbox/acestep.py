@@ -273,6 +273,47 @@ def stop_server(proc: subprocess.Popen | None) -> None:
         proc.kill()
 
 
+def kill_port(port: int) -> bool:
+    """Kill whatever process is listening on ``port`` (best effort).
+
+    Needed when a server was reused or orphaned by an earlier mscbox session:
+    we hold no process handle, yet a wedged engine state (e.g. an adapter
+    that fails to unload) can only be cleared by a full restart.
+    """
+    killed = False
+    try:
+        if IS_WIN:
+            out = subprocess.run(
+                ["netstat", "-ano", "-p", "TCP"],
+                capture_output=True, text=True, timeout=20).stdout
+            pids = set()
+            for ln in out.splitlines():
+                parts = ln.split()
+                if (len(parts) >= 5 and parts[0] == "TCP"
+                        and parts[3] == "LISTENING"
+                        and parts[1].rsplit(":", 1)[-1] == str(port)):
+                    pids.add(parts[4])
+            for pid in pids:
+                subprocess.run(["taskkill", "/PID", pid, "/F"],
+                               capture_output=True, timeout=20)
+                killed = True
+        else:
+            try:
+                out = subprocess.run(
+                    ["lsof", "-t", f"-iTCP:{port}"],
+                    capture_output=True, text=True, timeout=20).stdout
+            except FileNotFoundError:
+                out = ""
+            for pid in out.split():
+                if pid.isdigit():
+                    subprocess.run(["kill", "-9", pid],
+                                   capture_output=True, timeout=20)
+                    killed = True
+    except Exception:
+        pass
+    return killed
+
+
 # ---- generation API ------------------------------------------------------------
 
 def release_task(port: int, payload: dict) -> str:
