@@ -4,9 +4,11 @@ mscbox can split any generation or library track into stems (vocals / drums / ba
 manage every split from a dedicated **Stems** tab, mark stems as training material, and stitch
 clips back together with the combine tray. Everything runs locally.
 
-Separation uses **demucs** or **Stem Fission** (both Meta, MIT licence), part of the `[ml]`
-extra. Weights download on first use; a 90 s clip separates in seconds on an RTX 4090
-(Stem Fission Small ~10 s, Large ~40 s for 30 s of audio).
+Separation uses **demucs** or **Stem Fission** (both Meta, MIT licence). demucs ships with
+the `[ml]` extra; the `stem-fission` package installs itself on first use (one-time, ~1 min
+— PyPI doesn't host it, so mscbox fetches a pinned GitHub tarball when you first pick a
+Stem Fission model). Weights download on first use; a 90 s clip separates in seconds on an
+RTX 4090 (Stem Fission Small ~10 s, Large ~40 s for 30 s of audio).
 
 > The website version of this guide (mscbox.com/stems.html) is the polished reference.
 
