@@ -298,5 +298,57 @@ existing metadata save/load pattern.
 
 ---
 
+## 9. Phase A user guide (shipped)
+
+The Arrange tab (nav: **Arrange**, hash `#/arrange`) is live. How it works:
+
+**Asset pool** (left sidebar) — collapsible, filterable sections listing
+Library tracks, Generations (incl. previous mixdowns) and a Stems tree
+(every split on disk, expandable to its vocals/drums/bass/other stems).
+Drag any item onto the timeline to create a clip; dropping below the last
+track creates a new track there. Dropped clips get 20 ms fades and a length
+from the source's real duration (peaks API).
+
+**Timeline** — bars:beats ruler, beat/bar grid, snap off/beat/bar (select in
+transport bar). Drag clips to move (incl. cross-track); drag clip edges to
+trim — trimming the start shifts the source offset so you reveal later parts
+of long recordings. Fade handles at clip corners. Zoom: +/− buttons or
+Ctrl+wheel anchored at cursor; *Fit* shows the whole project. Click the ruler
+to seek / drag to scrub. Clips with missing source files render red and are
+skipped at render time.
+
+**Track headers** — rename (click the name), M / S (mute/solo), gain, ✕ delete.
+
+**Clip inspector** (right panel, on clip select) — numeric start, length,
+source offset, gain, fade in/out; duplicate and delete buttons.
+
+**Transport** — play/stop (space) via Web Audio with a lookahead scheduler;
+each clip is prefetched and decoded, routed through per-clip fades → track
+pan → master. Loop A–B (set with ⟦ A / B ⟧), metronome (♩, downbeat accent)
+with project BPM, count-in (one bar pre-roll). Playhead readout shows
+bars:beats · time.
+
+**Projects** — `.boxp` JSON files in `data/projects/`. Save (Ctrl+S),
+Open… (lists saved projects), ✕ delete. Last project auto-restores via
+localStorage. Unsaved changes marked • beside the project name.
+
+**Render mixdown** — POSTs a server-side job (`mscbox.arrange.render_project`):
+solo/mute, trims, linear fades, clip×track gain, equal-power pan, master
+gain, peak>1.0 auto-scale (logged), resampled to 44.1 kHz float WAV.
+Output lands in `generated/arrange-<slug>-<stamp>.wav` with a sidecar
+(`prompt: "Arrange mixdown — <name>"`) so it appears in Recent generations.
+
+**API** — `GET/PUT/DELETE /api/arrange/projects/{name}`,
+`GET /api/arrange/projects`, `GET /api/arrange/peaks?src=` (cached envelope
+in `data/peaks`), `GET /api/arrange/file?src=` (streams any locator),
+`POST /api/arrange/render` → job. Locators: `generated/<f>`,
+`stems/<split>/<f>`, `lib/<relpath>`.
+
+**Keyboard** — space play/stop, Del delete clip, Ctrl+S save.
+
+Website mirror: `website/arrange.html`.
+
+---
+
 *See also: `V02_ROADMAP.md` (Phases 3–5), `stems.md` (splitting today),
 `your-influence.md` (adapters feeding the pool).*

@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Arrange &mdash; mscbox</title>
+<meta name="description" content="Compose with the mscbox Arrange tab: drag library tracks, generations and stems onto a multi-track timeline, edit and mix them, save .boxp projects, and render the result to a WAV.">
+<link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+<script>
+if (/(\.)mscbox\.net$/.test(location.hostname)) {
+  location.replace('https://mscbox.com' + location.pathname + location.search + location.hash);
+}
+</script>
+</head>
+<body>
+
+<nav>
+  <div class="wrap nav-inner">
+    <a class="brand" href="./">
+      <img src="assets/mscbox-icon-square.svg" alt="mscbox icon" style="height:30px">
+      <img src="assets/mscbox-dark.svg" alt="mscbox" style="height:22px">
+    </a>
+    <input type="checkbox" id="nav-toggle" class="nav-check" aria-label="Toggle navigation">
+    <label for="nav-toggle" class="burger"><span></span><span></span><span></span></label>
+    <div class="nav-links">
+      <a href="./#features">Features</a>
+      <a href="docs.html">Docs</a>
+      <a href="api.html">API</a>
+      <a href="https://github.com/msc-network/mscbox">GitHub</a>
+      <a class="btn btn-primary btn-sm" href="https://github.com/msc-network/mscbox/releases/latest">Download</a>
+    </div>
+  </div>
+</nav>
+
+<div class="wrap docs-layout">
+
+<aside class="toc">
+  <a href="install.html">Installation</a>
+  <a href="influence.html">Your Influence</a>
+  <a href="retrain.html">Retraining Guide</a>
+  <a href="engines.html">Engines</a>
+  <a href="stems.html">Stems &amp; Combine</a>
+  <a href="arrange.html" style="color:var(--teal-bright);font-weight:600">Arrange</a>
+  <a href="docker.html">Docker</a>
+  <a href="api.html">API Reference</a>
+  <a href="docs.html" style="margin-top:2px">&laquo; All guides</a>
+  <div class="toc-title" style="margin-top:20px">Arrange</div>
+  <a href="#what-is-arrange">What the Arrange tab is</a>
+  <a href="#pool">The asset pool</a>
+  <a href="#timeline">Editing the timeline</a>
+  <a href="#transport">Transport &amp; playback</a>
+  <a href="#projects">Projects (.boxp)</a>
+  <a href="#render">Rendering a mixdown</a>
+  <a href="#shortcuts">Keyboard shortcuts</a>
+  <a href="#roadmap">What's coming next</a>
+</aside>
+
+<main>
+<p class="docs-sub"><a href="docs.html">&larr; All guides</a></p>
+<h2 class="docs-h2" id="top">Arrange &mdash; the timeline</h2>
+<p class="docs-sub">The <strong>Arrange</strong> tab turns mscbox from a generator into a
+workspace. Drag your library tracks, generations and stems onto a multi-track timeline,
+trim and mix them, and render the result to a WAV &mdash; all locally, all with the audio
+you already have.</p>
+<div class="endpoint">
+<p>Arrange is the first phase of mscbox's DAW direction, modelled on the parts of
+Cubase, Reaper and Ableton that matter for working with generated audio: a pool of
+sources, a timeline, tracks, transport and a bounce. Time-stretching, undo and a fuller
+project browser are on the roadmap (see <a href="#roadmap">below</a>).</p>
+</div>
+
+<h2 id="what-is-arrange">What the Arrange tab is</h2>
+<div class="endpoint">
+<p>A conventional arrangement view:</p>
+<ul>
+<li><strong>Asset pool</strong> (left) &mdash; every library track, generation and stem, filterable and searchable.</li>
+<li><strong>Timeline</strong> (centre) &mdash; a ruler in bars:beats, a beat/bar grid, and as many tracks as you need, each clip drawn with its real waveform.</li>
+<li><strong>Track headers</strong> &mdash; rename, mute, solo, gain and delete per track.</li>
+<li><strong>Clip inspector</strong> (right) &mdash; precise numeric control of the selected clip.</li>
+<li><strong>Transport</strong> (top) &mdash; play/stop, loop, metronome, count-in, snap and zoom.</li>
+</ul>
+</div>
+
+<h2 id="pool">The asset pool</h2>
+<div class="endpoint">
+<p>The pool lists everything mscbox knows about, in collapsible sections:</p>
+<ul>
+<li><strong>Library</strong> &mdash; every track in your scanned music folder.</li>
+<li><strong>Generations</strong> &mdash; everything in Recent generations, including previous mixdowns.</li>
+<li><strong>Stems</strong> &mdash; a tree of every split on disk: each split expands to its
+vocals / drums / bass / other stems, so you can arrange individual elements.</li>
+</ul>
+<p>Use the <strong>filter box</strong> to narrow by name. Drag any item onto the timeline to
+create a clip &mdash; dropping below the last track creates a new track there. Clips start
+with short fades already applied so edits don't click.</p>
+</div>
+
+<h2 id="timeline">Editing the timeline</h2>
+<div class="endpoint">
+<ul>
+<li><strong>Move</strong> &mdash; drag a clip anywhere, including onto another track.</li>
+<li><strong>Trim</strong> &mdash; drag a clip's left or right edge; trimming the start shifts
+the source offset, so you can reveal later parts of a long recording.</li>
+<li><strong>Fades</strong> &mdash; drag the fade handles at a clip's corners (or set exact
+values in the inspector).</li>
+<li><strong>Select &amp; inspect</strong> &mdash; click a clip to open the inspector: numeric
+start, length, source offset, gain, fades, plus duplicate and delete.</li>
+<li><strong>Snap</strong> &mdash; off, beat or bar. Clip moves and trims snap to the grid.</li>
+<li><strong>Zoom</strong> &mdash; the +/− buttons or Ctrl+wheel (anchored at the cursor),
+and <em>Fit</em> to see the whole project.</li>
+<li><strong>Missing media</strong> &mdash; if a source file disappears, its clip is drawn in
+red and simply skipped at render; the rest of the arrangement still works.</li>
+</ul>
+</div>
+
+<h2 id="transport">Transport &amp; playback</h2>
+<div class="endpoint">
+<ul>
+<li><strong>Play / stop</strong> &mdash; the ▶ button or space. Playback is real Web Audio:
+every clip is decoded and scheduled sample-accurately, with track fades and pan applied.</li>
+<li><strong>Loop A–B</strong> &mdash; set points with ⟦ A and B ⟧ (or the loop button);
+playback wraps between them.</li>
+<li><strong>Metronome</strong> &mdash; a click at the project BPM with an accented downbeat.
+Set the BPM in the transport bar.</li>
+<li><strong>Count-in</strong> &mdash; one bar of metronome clicks before playback starts.</li>
+<li><strong>Playhead</strong> &mdash; shows bars:beats and time; click or drag the ruler to seek.</li>
+</ul>
+</div>
+
+<h2 id="projects">Projects (.boxp)</h2>
+<div class="endpoint">
+<p>An arrangement is saved as a <strong>.boxp</strong> project file in
+<code>data/projects/</code> &mdash; plain JSON describing tracks, clips and settings.
+<strong>Save</strong> (or Ctrl+S) writes it; <strong>Open…</strong> lists saved projects;
+<strong>✕</strong> deletes the current one. mscbox remembers the last project and
+re-opens it automatically the next time you visit the tab, so you can close the app
+mid-idea and carry on later. Unsaved changes are marked with a &bull; next to the project name.</p>
+</div>
+
+<h2 id="render">Rendering a mixdown</h2>
+<div class="endpoint">
+<p><strong>🎚 Render mixdown</strong> bounces the arrangement server-side to a WAV:
+solo/mute states, trims, fades, per-clip gain, equal-power track panning and master gain
+are all applied, with peak-safe auto-scaling if the mix would clip. The render runs as a
+background job with progress, and the result lands in <strong>Recent generations</strong>
+like any other output &mdash; ready to re-use, split into stems, or extend.</p>
+</div>
+
+<h2 id="shortcuts">Keyboard shortcuts</h2>
+<div class="endpoint">
+<ul>
+<li><strong>Space</strong> &mdash; play / stop</li>
+<li><strong>Del</strong> &mdash; delete the selected clip</li>
+<li><strong>Ctrl+S</strong> &mdash; save the project</li>
+<li><strong>Ctrl+wheel</strong> &mdash; zoom at the cursor</li>
+</ul>
+</div>
+
+<h2 id="roadmap">What's coming next</h2>
+<div class="endpoint">
+<p>Arrange is phase A of a longer plan (tracked in the repository's
+<a href="https://github.com/msc-network/mscbox/blob/main/docs/arrange.md">docs/arrange.md</a>):</p>
+<ul>
+<li><strong>Time-stretching</strong> &mdash; high-quality stretch via the Bungee engine
+(the Ableton Rubberband lineage), with Rubberband as the built-in fallback.</li>
+<li><strong>Undo / redo</strong> and a fuller project browser.</li>
+<li><strong>Stem bounces</strong> &mdash; render each track (or stem group) to its own file.</li>
+<li><strong>Crossfades</strong> between overlapping clips, and eventually MIDI, a
+soundfont instrument track and voice-clang experiments.</li>
+</ul>
+<p>Have an idea? Open an issue on
+<a href="https://github.com/msc-network/mscbox">GitHub</a>.</p>
+</div>
+
+</main>
+</div>
+
+<footer>
+  <div class="wrap foot-inner">
+    <span><img src="assets/mscbox-icon-square.svg" alt="" style="height:18px;vertical-align:-4px;margin-right:6px">mscbox &mdash; MIT &copy; Cromon Ltd</span>
+    <span>
+      <a href="https://github.com/msc-network/mscbox">GitHub</a> &middot;
+      <a href="terms.html">Terms</a> &middot;
+      <a href="./">Home</a>
+    </span>
+  </div>
+</footer>
+
+<script src="nav.js" defer></script>
+</body>
+</html>
