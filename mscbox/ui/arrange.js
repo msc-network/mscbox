@@ -686,6 +686,7 @@ function arrCanvasDown(ev) {
   } else if (hit.kind === "clip" || hit.kind === "edgeL" || hit.kind === "edgeR") {
     AR.sel = hit.clip.id;
     showInspector(hit.clip, hit.track);
+    $("#arr-canvas").style.cursor = hit.kind === "clip" ? "grabbing" : "ew-resize";
     AR.gesture = {
       kind: hit.kind === "clip" ? "move" : hit.kind,
       clip: hit.clip, track: hit.track,
@@ -703,12 +704,24 @@ function arrCanvasDown(ev) {
   ev.preventDefault();
 }
 
+function arrCursorForHit(kind) {
+  if (kind === "edgeL" || kind === "edgeR") return "ew-resize";
+  if (kind === "clip") return "grab";
+  if (kind === "ruler") return "crosshair";
+  return "default";
+}
+
 function arrCanvasMove(ev) {
   const ges = AR.gesture;
-  if (!ges) return;
   const rect = $("#arr-canvas").getBoundingClientRect();
   const x = ev.clientX - rect.left;
   const y = ev.clientY - rect.top;
+  if (!ges) {
+    // hover cursor feedback — show which operation a press here would start
+    const cv = $("#arr-canvas");
+    cv.style.cursor = AR.proj ? arrCursorForHit(arrHitTest(x, y).kind) : "default";
+    return;
+  }
   if (ges.kind === "seek") { arrSeek(Math.max(0, arrXToTime(x))); return; }
   if (!ges.clip) return;
   const dt = arrXToTime(x - ges.startX);
@@ -751,6 +764,12 @@ function arrCanvasUp(ev) {
     if (hit) showInspector(hit.clip, hit.track); // refresh numeric fields
   }
   AR.gesture = null;
+  const cv = $("#arr-canvas");
+  if (cv) {
+    const rect = cv.getBoundingClientRect();
+    const kind = AR.proj ? arrHitTest(ev.clientX - rect.left, ev.clientY - rect.top).kind : "lane";
+    cv.style.cursor = arrCursorForHit(kind);
+  }
 }
 
 function arrSeek(pos) {
@@ -1013,15 +1032,27 @@ function arrScheduleWindow(now) {
       const pan = ctx.createStereoPanner();
       pan.pan.value = Math.max(-1, Math.min(1, +t.pan || 0));
       node.connect(gain); gain.connect(pan); pan.connect(ARTR.master);
-      // fades as gain automation (mirrors the server render's linear ramps)
+      // Fades as clip-time gain automation. The envelope is a function of
+      // position within the clip, with breakpoints where fade regions begin
+      // or end inside this segment — so every lookahead segment continues
+      // the same curve. (Restarting the ramp per segment was the remaining
+      // glitch: a dip to silence at every 250 ms window boundary.)
       const fi = +c.fadeIn || 0, fo = +c.fadeOut || 0;
-      if (fi > 0.005) {
-        gain.gain.setValueAtTime(0.0001, when);
-        gain.gain.linearRampToValueAtTime(baseGain, when + Math.min(fi, dur));
-      }
-      if (fo > 0.005 && fo < dur) {
-        gain.gain.setValueAtTime(baseGain, when + dur - fo);
-        gain.gain.linearRampToValueAtTime(0.0001, when + dur);
+      const tIn = from - start, tOut = to - start;
+      const envAt = (tc) => {
+        let g = 1;
+        if (fi > 0.005 && tc < fi) g = Math.max(0.0001, tc / fi);
+        if (fo > 0.005 && tc > len - fo) g = Math.min(g, Math.max(0.0001, (len - tc) / fo));
+        return g * baseGain;
+      };
+      const bps = [tIn];
+      if (fi > 0.005 && fi > tIn && fi < tOut) bps.push(fi);
+      if (fo > 0.005 && len - fo > tIn && len - fo < tOut) bps.push(len - fo);
+      bps.push(tOut);
+      bps.sort((a, b) => a - b);
+      gain.gain.setValueAtTime(envAt(bps[0]), when);
+      for (let k = 1; k < bps.length; k++) {
+        gain.gain.linearRampToValueAtTime(envAt(bps[k]), when + (bps[k] - bps[0]));
       }
       node.start(when, srcOff, dur * rate);
       node.onended = () => {
