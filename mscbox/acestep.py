@@ -3,7 +3,9 @@
 mscbox can manage a local ACE-Step install so its generation engine becomes a
 plug-in alternative to MusicGen:
 
-* clone ``ACE-Music/ACE-Step-1.5`` into the engine folder (default
+* clone ``msc-network/ACE-Step-1.5`` (mscbox's fork of
+  ``ACE-Music/ACE-Step-1.5``, kept in sync with upstream and carrying the
+  mscbox adapter-switch fixes) into the engine folder (default
   ``<mscbox home>/acestep``, overridable via the ``acestep_dir`` setting)
 * create a dedicated venv with ``uv sync`` — ACE-Step pins an older
   transformers/diffusers than mscbox itself, so a separate environment is
@@ -30,7 +32,10 @@ import urllib.request
 from pathlib import Path
 from typing import Callable
 
-REPO_URL = "https://github.com/ACE-Music/ACE-Step-1.5.git"
+# mscbox's fork of ACE-Music/ACE-Step-1.5 — carries our engine-side fixes
+# (PEFT-aware adapter switching). Synced from upstream via the fork's
+# "Sync fork" / `git fetch upstream` when ACE-Music releases updates.
+REPO_URL = "https://github.com/msc-network/ACE-Step-1.5.git"
 API_PORT = 8001
 IS_WIN = sys.platform == "win32"
 

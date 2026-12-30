@@ -39,6 +39,13 @@ starts automatically on first use and stops with the app.
 engine and default model checkpoints (~13 GB, with live download log), server
 start/stop, and choosing the engine folder (default: mscbox home / acestep).
 
+The engine is installed from [mscbox's fork of ACE-Step 1.5](https://github.com/msc-network/ACE-Step-1.5) —
+a mirror of [ACE-Music/ACE-Step-1.5](https://github.com/ACE-Music/ACE-Step-1.5) kept in sync with
+upstream and carrying mscbox's engine-side fixes (robust LoRA ↔ LoKr adapter
+switching after training runs). Fresh installs get the patched engine
+automatically; existing installs keep working via mscbox's automatic
+engine-restart fallback if an adapter switch ever fails.
+
 **Generating:**
 
 - Pick **ACE-Step 1.5** in the Generate page's Engine selector.
