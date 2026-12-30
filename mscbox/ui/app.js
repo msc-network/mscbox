@@ -1997,6 +1997,29 @@ async function loadStatus() {
   } catch { return null; }
 }
 
+// Stem-training summary on the Train tab: how much marked stem material
+// will join the dataset on the next Prepare & tokenize.
+async function updateStemTrainStatus() {
+  const el = $("#stem-train-status");
+  if (!el) return;
+  try {
+    const d = await (await fetch("/api/stems")).json();
+    const splits = (d.stems || []).filter((s) => (s.training || []).length);
+    const marked = splits.reduce((n, s) => n + s.training.length, 0);
+    if (marked) {
+      el.innerHTML =
+        `🎛 <b>${marked}</b> stem${marked === 1 ? "" : "s"} marked for training across ` +
+        `${splits.length} split${splits.length === 1 ? "" : "s"} — they join the dataset ` +
+        `on the next <b>Prepare &amp; tokenize</b>. Pick more on the ` +
+        `<a href="#/stems">Stems tab</a>`;
+    } else {
+      el.innerHTML =
+        `No stems marked for training — MusicGen can also train on individual ` +
+        `elements you pick on the <a href="#/stems">Stems tab</a> (optional)`;
+    }
+  } catch { el.textContent = ""; }
+}
+
 let prepTimer;
 function watchPrepareJob(jobId) {
   const btn = $("#btn-prepare");
@@ -2014,8 +2037,9 @@ function watchPrepareJob(jobId) {
       clearInterval(prepTimer);
       const m = j.metadata || {};
       $("#dataset-status").textContent =
-        `✓ ${m.clip_count} clips prepared · ${m.tokens_cached ?? m.cached ?? "?"} tokens cached`;
+        `✓ ${m.clip_count} clips prepared${m.stem_clip_count ? ` (incl. ${m.stem_clip_count} stem clips)` : ""} · ${m.tokens_cached ?? m.cached ?? "?"} tokens cached`;
       btn.disabled = false;
+      updateStemTrainStatus();
     } else if (j.status === "error") {
       clearInterval(prepTimer);
       $("#dataset-status").textContent = `error: ${j.error}`;
@@ -2336,7 +2360,7 @@ function showTab(name, pushHash = true) {
   }
   document.title = `${name} · mscbox`;
   if (name === "stems") { loadStemsTab(); }
-  if (name === "train") { loadAdapters(); loadStatus(); initTrainBase(); }
+  if (name === "train") { loadAdapters(); loadStatus(); initTrainBase(); updateStemTrainStatus(); }
   if (name === "generate") { loadAdapters(); loadHistory(); buildPromptChips(); }
   if (name === "settings") { loadSettings(); loadStatus(); }
 }

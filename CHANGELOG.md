@@ -13,7 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Split settings dialog** — every ✂ (and every re-split) now opens a dialog pre-filled with your global separation defaults, so you can accept or tweak model/quality/overlap per split instead of running once and re-running to change settings
 - **Global separation defaults in Settings → Stem separation** — separation model (incl. all three Stem Fission models), Stem Fission quality and demucs overlap now persist server-side (`sep_model` / `sep_quality` / `sep_overlap` in settings) and drive what the split dialog opens with
 - **Spectrogram in the stems player** — selecting a stem renders a log-frequency spectrogram (40 Hz–16 kHz) of it, so you can see what landed in each stem before using it
-- Docs and website updated: `docs/stems.md` and mscbox.com/stems.html rewritten for the Stems tab, split dialog, global settings, training selection and spectrogram; Stem Fission moved from "next" to shipped
+- **Train on stems** — stems marked for training on the Stems tab now join the MusicGen dataset: Prepare & tokenize normalises, slices and tokenises every marked stem alongside the library, captioned `"<stem> stem"` plus the source track's caption when available. Changing a selection flips the dataset to stale; unmarked stems get their prepared clips and token caches pruned on the next prepare. The Train tab shows how many stems are marked at a glance (MusicGen engine only; ACE-Step trains on full tracks)
+- Docs and website updated: `docs/stems.md` and mscbox.com/stems.html rewritten for the Stems tab, split dialog, global settings, training selection and spectrogram; Stem Fission moved from "next" to shipped; retraining guide gains a *Training on stems* section
 
 ## [0.2.0] - 2026-12-29
 

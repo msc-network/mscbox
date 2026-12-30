@@ -12,6 +12,7 @@ training stage consumes. Dependency-free: ffmpeg does all the audio work.
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import time
 from dataclasses import asdict, dataclass
@@ -156,6 +157,102 @@ def prepare_library(
     progress(f"\nPrepared {len(index)} clips from {min(len(included), len(tracks))} tracks "
              f"in {time.time()-t0:.1f}s -> {index_path}")
     return manifest
+
+
+def write_clips_index(out_root: str | Path, clips: list[dict],
+                      segment_s: float = 30.0) -> dict:
+    """Write data/clips/clips.json from a list of clip dicts (library + stems)."""
+    out_root = Path(out_root)
+    out_root.mkdir(parents=True, exist_ok=True)
+    manifest = {
+        "generated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
+        "segment_s": segment_s,
+        "sample_rate": TRAIN_SAMPLE_RATE,
+        "clip_count": len(clips),
+        "clips": clips,
+    }
+    with open(out_root / "clips.json", "w", encoding="utf-8") as f:
+        json.dump(manifest, f, indent=2)
+    return manifest
+
+
+def _norm_path(p: str) -> str:
+    return str(p).replace("\\", "/").rstrip("/").lower()
+
+
+def prepare_stems(
+    stems_root: str | Path,
+    tracks: list[dict],
+    out_root: str | Path,
+    progress=print,
+    segment_s: float = 30.0,
+) -> tuple[list[ClipEntry], set[str]]:
+    """Prepare every stem marked as training material.
+
+    Each split's ``meta.json`` may carry a ``"training"`` list of stem names
+    (set from the Stems tab). Every marked stem is normalised and sliced like
+    a library track into ``<out_root>/stem-<split>-<stem>/``; the caption is
+    derived from the stem type plus the source track's caption when the split
+    came from a library track. Returns (clips, used-directory-names) — the
+    directory names feed :func:`prune_stem_clips`.
+    """
+    stems_root = Path(stems_root)
+    out_root = Path(out_root)
+    cap_by_path: dict[str, str | None] = {}
+    for t in tracks or []:
+        cap = t.get("caption") or ", ".join(t.get("tags") or []) or None
+        for key in (t.get("path"), t.get("relpath")):
+            if key:
+                cap_by_path[_norm_path(key)] = cap
+
+    clips: list[ClipEntry] = []
+    used: set[str] = set()
+    if not stems_root.is_dir():
+        return clips, used
+    for d in sorted(stems_root.iterdir()):
+        meta_p = d / "meta.json"
+        if not d.is_dir() or not meta_p.exists():
+            continue
+        try:
+            meta = json.loads(meta_p.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            continue
+        training = meta.get("training") or []
+        if not training:
+            continue
+        source_cap = cap_by_path.get(_norm_path(meta.get("source") or ""))
+        for stem in training:
+            wav = d / f"{stem}.wav"
+            if not wav.exists():
+                progress(f"  ! {d.name}/{stem}.wav is missing — skipped")
+                continue
+            out_dir = out_root / f"stem-{d.name}-{stem}"
+            used.add(out_dir.name)
+            progress(f"stem: {d.name} / {stem}")
+            try:
+                segs = prepare_track(wav, out_dir, segment_s=segment_s)
+            except RuntimeError as e:
+                progress(f"  ! {e}")
+                continue
+            caption = f"{stem} stem" + (f", {source_cap}" if source_cap else "")
+            for c in segs:
+                c.source_relpath = f"stems/{d.name}/{stem}.wav"
+                c.caption_source = caption
+                clips.append(c)
+    return clips, used
+
+
+def prune_stem_clips(out_root: str | Path, keep: set[str]) -> list[str]:
+    """Remove ``stem-*`` clip directories no longer marked for training."""
+    removed: list[str] = []
+    out_root = Path(out_root)
+    if not out_root.is_dir():
+        return removed
+    for d in out_root.iterdir():
+        if d.is_dir() and d.name.startswith("stem-") and d.name not in keep:
+            shutil.rmtree(d, ignore_errors=True)
+            removed.append(d.name)
+    return removed
 
 
 def clip_stats(clips_index: dict) -> str:

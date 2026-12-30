@@ -249,14 +249,26 @@ def create_app(manifest_path: str | Path | None = None,
                 ci = json.loads(idx.read_text(encoding="utf-8"))
                 out["clips"] = {"clip_count": ci.get("clip_count", 0),
                                 "generated_at": ci.get("generated_at")}
+                out["stem_clips"] = sum(
+                    1 for c in ci.get("clips", [])
+                    if str(c.get("source_relpath", "")).startswith("stems/"))
             except json.JSONDecodeError:
                 pass
         # Stale if any included track has no clips, or the clip index predates
-        # manifest edits (captions/removals changed after preparing).
+        # manifest edits (captions/removals changed after preparing) or a stem
+        # training selection changed after preparing.
         included_now = {t["relpath"] for t in tracks if t.get("included", True)}
         missing = included_now - prepared
         out["prepare_stale"] = bool(missing) or (
             idx.exists() and manifest_path.stat().st_mtime > idx.stat().st_mtime)
+        stems_root = paths.stems_dir()
+        if not out["prepare_stale"] and idx.exists() and stems_root.is_dir():
+            idx_mtime = idx.stat().st_mtime
+            for d in stems_root.iterdir():
+                mp = d / "meta.json"
+                if d.is_dir() and mp.exists() and mp.stat().st_mtime > idx_mtime:
+                    out["prepare_stale"] = True
+                    break
         out["tokens_cached"] = len(list(tokens_dir.glob("*.npy"))) if tokens_dir.is_dir() else 0
         return out
 
@@ -296,7 +308,8 @@ def create_app(manifest_path: str | Path | None = None,
 
     # ---- API: prepare + tokenize ----------------------------------------------
     def _run_prepare(job_id: str):
-        from .prepare import prepare_library
+        from dataclasses import asdict
+        from .prepare import prepare_library, prepare_stems, prune_stem_clips, write_clips_index
         from .training import tokenize_clips
 
         log: list[str] = []
@@ -315,13 +328,37 @@ def create_app(manifest_path: str | Path | None = None,
             manifest = _load_manifest()
             result = prepare_library(manifest["tracks"], out_root=str(paths.clips_dir()),
                                      segment_s=30.0, progress=progress)
+            # merge stems marked for training (Stems tab) into the same index
+            import hashlib
+            stem_clips, keep = prepare_stems(paths.stems_dir(), manifest["tracks"],
+                                              paths.clips_dir(), progress=progress)
+            pruned = prune_stem_clips(paths.clips_dir(), keep)
+            all_clips = list(result["clips"]) + [asdict(c) for c in stem_clips]
+            write_clips_index(paths.clips_dir(), all_clips, segment_s=30.0)
+            # drop token caches for clips that no longer exist (removed tracks,
+            # unmarked stems) so the cache never trains on stale audio
+            valid = {hashlib.sha1(c["path"].encode("utf-8")).hexdigest()[:16]
+                     for c in all_clips}
+            dropped_tokens = 0
+            if paths.tokens_dir().is_dir():
+                for t in paths.tokens_dir().glob("*.npy"):
+                    if t.stem.removesuffix("_stereo") not in valid:
+                        t.unlink(missing_ok=True)
+                        dropped_tokens += 1
+            if pruned:
+                progress(f"pruned {len(pruned)} stale stem clip folders")
+            if dropped_tokens:
+                progress(f"pruned {dropped_tokens} stale token caches")
+            if stem_clips:
+                progress(f"{len(stem_clips)} stem clips added from marked training stems")
             with jobs_lock:
                 state["jobs"][job_id]["status"] = "tokenizing"
             tok = tokenize_clips(progress=progress)
             with jobs_lock:
                 state["jobs"][job_id].update(
                     status="done",
-                    metadata={"clip_count": result.get("clip_count", 0), **tok})
+                    metadata={"clip_count": len(all_clips),
+                              "stem_clip_count": len(stem_clips), **tok})
         except Exception as e:
             with jobs_lock:
                 state["jobs"][job_id].update(status="error", error=str(e)[-500:])
