@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-30
+
 ### Added
 - **Stem Fission separation** — Meta's state-of-the-art source separation model (MIT, released Dec 2026) is now a separation-model choice alongside demucs: **Stem Fission Large** (vocals/drums/bass/other — human-rated quality on par with ground-truth stems, ~7 GB VRAM at bf16), **Stem Fission Small** (~40× faster, ~4 GB VRAM) and **Stem Fission Dereverb** (splits an isolated vocal into dry vocal + reverb). Stem Fission models expose a **Quality** setting (medium / high / highest — refinement passes and overlap coverage) that replaces the demucs overlap slider; the UI shows whichever control fits the selected model. Weights download automatically into mscbox's models folder on first use (Large ~4.1 GB, Small ~1.8 GB). The `stem-fission` package (pinned commit) joins the `[ml]` extra; a 30 s clip separates in ~10 s (Small) / ~40 s (Large, high) on an RTX 4090
 - **Stem splitting is now a first-class feature**: a new **Stems tab** lists every split on disk with a stem-type filter (vocals / drums / bass / other / reverb), per-split actions (open player, re-split, open folder, delete) and a **training selection** — pick a stem type and tick splits (individually or *Select all visible*) to mark stems as training material for the upcoming train-on-stems workflow; selections persist in each split's `meta.json` (`POST /api/stems/<name>/training`)
