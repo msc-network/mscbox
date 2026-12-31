@@ -1882,6 +1882,42 @@ def create_app(manifest_path: str | Path | None = None,
             with jobs_lock:
                 state["jobs"][job_id].update(status="error", error=str(e)[-500:])
 
+    def _wav_duration(path):
+        """Duration (seconds) from a WAV header — cheap, no full decode."""
+        try:
+            byte_rate = None
+            data_len = None
+            with open(path, "rb") as f:
+                head = f.read(12)
+                if len(head) < 12 or head[:4] != b"RIFF" or head[8:12] != b"WAVE":
+                    return None
+                while True:
+                    hdr = f.read(8)
+                    if len(hdr) < 8:
+                        break
+                    cid, csz = hdr[:4], int.from_bytes(hdr[4:8], "little")
+                    pos = f.tell()
+                    if cid == b"fmt " and csz >= 12:
+                        payload = f.read(min(csz, 64))
+                        if len(payload) >= 12:
+                            byte_rate = int.from_bytes(payload[8:12], "little")
+                        if csz > len(payload):
+                            f.seek(csz - len(payload), 1)
+                    elif cid == b"data":
+                        if csz == 0:  # streamed WAV — data runs to EOF
+                            f.seek(0, 2)
+                            data_len = f.tell() - pos
+                        else:
+                            data_len = csz
+                        break
+                    else:
+                        f.seek(csz, 1)
+            if byte_rate and data_len:
+                return round(data_len / byte_rate, 2)
+            return None
+        except OSError:
+            return None
+
     @app.get("/api/stems")
     def list_stems():
         """All stem splits on disk — source, model, and playable stem URLs."""
@@ -1898,7 +1934,8 @@ def create_app(manifest_path: str | Path | None = None,
                     meta = json.loads(meta_p.read_text(encoding="utf-8"))
                 except (OSError, json.JSONDecodeError):
                     pass
-            stems = [{"name": w.stem, "url": f"/stems/{d.name}/{w.name}"}
+            stems = [{"name": w.stem, "url": f"/stems/{d.name}/{w.name}",
+                      "duration": _wav_duration(w)}
                      for w in sorted(d.glob("*.wav"))]
             if not stems:
                 continue

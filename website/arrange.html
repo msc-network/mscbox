@@ -106,7 +106,9 @@ with short fades already applied so edits don't click.</p>
 Hold <strong>Shift</strong> or <strong>Alt</strong> to bypass snapping for fine placement.</li>
 <li><strong>Trim</strong> &mdash; drag a clip's left or right edge; trimming the start shifts
 the source offset, so you can reveal later parts of a long recording.
-Shift/Alt also gives you unsnappped, frame-accurate trims.</li>
+The grip under the cursor lights up before you grab it, and trims use
+magnetic snapping (they only catch near grid points) with live inspector
+readouts; Shift/Alt gives you unsnapped, frame-accurate trims.</li>
 <li><strong>Fades</strong> &mdash; drag the fade handles at a clip's corners (or set exact
 values in the inspector).</li>
 <li><strong>Select &amp; inspect</strong> &mdash; click a clip to open the inspector: numeric
@@ -115,7 +117,7 @@ start, length, source offset, gain, fades, tempo match, plus duplicate and delet
 to the project tempo (pitch follows, like vinyl). Both playback and the
 rendered mixdown honour it. Proper pitch-preserving stretching arrives with
 the Bungee time-stretch engine (phase B).</li>
-<li><strong>Snap</strong> &mdash; off, beat or bar. Clip moves and trims snap to the grid.</li>
+<li><strong>Snap</strong> &mdash; off, beat or bar. Clip moves and trims snap to the grid magnetically (they only catch near grid points, so dragging stays fluid).</li>
 <li><strong>Zoom</strong> &mdash; the +/− buttons or Ctrl+wheel (anchored at the cursor),
 and <em>Fit</em> to see the whole project.</li>
 <li><strong>Missing media</strong> &mdash; if a source file disappears, its clip is drawn in
@@ -127,11 +129,19 @@ red and simply skipped at render; the rest of the arrangement still works.</li>
 <div class="endpoint">
 <ul>
 <li><strong>Right-click menus</strong> &mdash; right-click a clip for
-<em>Slice at cursor</em> (splits it in two &mdash; source offsets and fades are
-divided correctly), <em>Duplicate</em>, <em>Delete clip</em>,
+<em>Slice mode&hellip;</em>, <em>Duplicate</em>, <em>Delete clip</em>,
 <em>Tempo match&hellip; (src BPM)</em> and <em>Loop from clip</em>. Right-click
 the ruler or a lane for <em>Set loop A/B here</em>, <em>Clear loop</em> and
 <em>Add track</em>.</li>
+<li><strong>Scissors mode</strong> &mdash; <em>Slice mode&hellip;</em> arms a
+scissors cursor: click a clip to cut it there. Cuts snap to the grid
+(<strong>Shift/Alt</strong> for an exact cut), the right piece carries the
+rate-corrected source offset, and both seam sides get 6&nbsp;ms micro-fades
+so cuts don't click. The tool stays armed for repeated cuts until
+<strong>Esc</strong> or right-click.</li>
+<li><strong>Space-hold scrub</strong> &mdash; hold space (~200&nbsp;ms) and
+drag anywhere on the timeline to scan the playhead, clips included; release
+to exit. A quick tap still plays/stops.</li>
 <li><strong>Region select</strong> &mdash; <strong>Shift-drag on the ruler</strong>
 to define a temporary selection region (drawn in warm amber, distinct from the
 loop). Its right-click menu offers <em>Loop this region</em>,

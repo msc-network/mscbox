@@ -38,7 +38,11 @@ const AR = {
   region: null,                // temporary selection region {a,b} — Shift-drag on the ruler
   hoverGrip: null,             // {clipId, side} — the trim/region handle under the cursor
   ctxClose: null,              // open context-menu outside-click handler
+  tool: null,                  // "slice" — scissors mode: click cuts the clip under the cursor
+  spaceHold: false,            // space held >200 ms — scrub mode, pointer scans the playhead
 };
+
+let arrSpaceTimer = null;      // pending space press (tap = play/stop, hold = scrub)
 
 const ARTR = {
   ctx: null, master: null, playing: false,
@@ -88,6 +92,15 @@ function arrSnap(sec) {
   if (AR.snap === "off") return Math.max(0, sec);
   const unit = AR.snap === "bar" ? arrBarSec() : arrBeatSec();
   return Math.max(0, Math.round(sec / unit) * unit);
+}
+
+// magnetic snap for dragging — only snaps when the pointer is close to a grid
+// point, so moves and trims stay fluid instead of jumping half a beat at a time
+function arrSnapMagnet(sec) {
+  if (AR.snap === "off") return Math.max(0, sec);
+  const unit = AR.snap === "bar" ? arrBarSec() : arrBeatSec();
+  const g = Math.max(0, Math.round(sec / unit) * unit);
+  return Math.abs(sec - g) * AR.view.pps <= 8 ? g : Math.max(0, sec);
 }
 
 function arrProjectEnd() {
@@ -220,10 +233,13 @@ async function loadPool() {
     }));
     AR.pool.stems = (stems.stems || []).map((s) => ({
       split: s.name,
+      source: s.source || null,
+      model: s.model || null,
+      created: s.created_at || null,
       stems: (s.stems || []).map((w) => ({
         locator: `stems/${s.name}/${w.name}.wav`,
         label: w.name,
-        duration: null,
+        duration: w.duration ?? null,
       })),
     }));
   } catch { /* server busy — keep whatever pool we have */ }
@@ -261,28 +277,36 @@ function renderPool() {
   stEl.textContent = "";
   $("#arr-n-stems").textContent = `(${AR.pool.stems.length})`;
   if (!AR.collapsed.stems) {
+    const q = AR.poolFilter.trim().toLowerCase();
     for (const group of AR.pool.stems) {
       const stemsVisible = group.stems.filter((s) => arrPoolMatch(s.label));
-      const groupVisible = stemsVisible.length &&
-        (AR.poolFilter.trim() === "" || AR.stemsOpen[group.split] ||
-         stemsVisible.length < group.stems.length);
-      if (AR.poolFilter.trim() && !AR.stemsOpen[group.split] &&
-          !group.split.toLowerCase().includes(AR.poolFilter.trim().toLowerCase()) &&
-          !stemsVisible.length) continue;
+      // keep the group when it matches the filter itself or has matching stems
+      if (q && !group.split.toLowerCase().includes(q) && !stemsVisible.length) continue;
+      const open = !!AR.stemsOpen[group.split] || (!!q && stemsVisible.length > 0);
       const gEl = document.createElement("div");
       gEl.className = "arr-pool-group";
-      gEl.textContent = `${AR.stemsOpen[group.split] ? "▾" : "▸"} ${group.split}`;
-      gEl.title = "Click to expand/collapse this split's stems";
+      gEl.textContent = `${open ? "▾" : "▸"} ${group.split} (${group.stems.length})`;
+      const bits = [];
+      if (group.source) bits.push(`from "${group.source}"`);
+      if (group.model) bits.push(group.model);
+      if (group.created) {
+        try { bits.push(new Date(group.created * 1000).toLocaleString()); } catch { /* bad ts */ }
+      }
+      gEl.title = `${bits.length ? bits.join(" · ") : "Stem split"}\nClick to expand/collapse`;
       gEl.addEventListener("click", () => {
         AR.stemsOpen[group.split] = !AR.stemsOpen[group.split];
         renderPool();
       });
       stEl.appendChild(gEl);
-      if (AR.stemsOpen[group.split] || AR.poolFilter.trim()) {
+      if (open) {
+        // one bordered "stem set" per split so rows keep their group context
+        const setEl = document.createElement("div");
+        setEl.className = "arr-pool-stemset";
         for (const s of group.stems) {
-          if (!arrPoolMatch(s.label)) continue;
-          stEl.appendChild(arrPoolItem(s, "🎛", true));
+          if (q && !arrPoolMatch(s.label)) continue;
+          setEl.appendChild(arrPoolItem(s, "🎛", true));
         }
+        stEl.appendChild(setEl);
       }
     }
   }
@@ -300,6 +324,12 @@ function arrPoolItem(item, icon, nested) {
   lb.textContent = item.label;
   el.appendChild(ic);
   el.appendChild(lb);
+  if (item.duration) {
+    const du = document.createElement("span");
+    du.className = "arr-item-dur";
+    du.textContent = fmtDur(item.duration);
+    el.appendChild(du);
+  }
   el.addEventListener("pointerdown", (ev) => arrPoolDragStart(ev, item));
   return el;
 }
@@ -712,7 +742,7 @@ function arrHitTest(x, y) {
   if (ti < 0 || ti >= tracks.length) return { kind: "below", ti };
   const t = tracks[ti];
   const pos = arrXToTime(x);
-  const edge = 10 / AR.view.pps;
+  const edge = 14 / AR.view.pps;
   for (const c of t.clips || []) {
     const cx = +c.start || 0;
     const cw = +c.length || 0;
@@ -753,6 +783,31 @@ function arrCanvasDown(ev) {
       arrSeek(Math.max(0, arrXToTime(x)));
       AR.gesture = { kind: "seek" };
     }
+  } else if (AR.tool === "slice") {
+    // scissors mode: a click cuts the clip under the cursor (Shift/Alt = fine)
+    if (hit.kind === "clip" || hit.kind === "edgeL" || hit.kind === "edgeR") {
+      const fine = !!(ev.shiftKey || ev.altKey);
+      const tCut = fine ? Math.max(0, arrXToTime(x)) : arrSnap(arrXToTime(x));
+      const right = arrSplitClip(hit.track, hit.clip, tCut);
+      if (right) {
+        AR.sel = right.id;
+        markDirty();
+        showInspector(right, hit.track);
+        scheduleDraw();
+        arrStatus("cut ✂ — scissors stay active (Esc or right-click to exit)");
+      } else {
+        arrStatus("nothing to cut there — click further inside the clip", true);
+      }
+    } else {
+      arrStatus("scissors — click inside a clip to cut it", true);
+    }
+    ev.preventDefault();
+    return;
+  } else if (AR.spaceHold) {
+    // scrub mode: dragging anywhere scans the playhead, clips included
+    arrSeek(Math.max(0, arrXToTime(x)));
+    AR.gesture = { kind: "seek" };
+    $("#arr-canvas").style.cursor = "grabbing";
   } else if (hit.kind === "clip" || hit.kind === "edgeL" || hit.kind === "edgeR") {
     AR.sel = hit.clip.id;
     showInspector(hit.clip, hit.track);
@@ -791,6 +846,13 @@ function arrCanvasMove(ev) {
     // hover cursor feedback — show which operation a press here would start,
     // and light up the grip under the cursor so you can see what you will grab
     const cv = $("#arr-canvas");
+    if (AR.spaceHold) { cv.style.cursor = "grab"; return; }
+    if (AR.tool === "slice") {
+      // let the .tool-slice class cursor (scissors) apply
+      cv.style.cursor = "";
+      if (AR.hoverGrip) { AR.hoverGrip = null; scheduleDraw(); }
+      return;
+    }
     const hit = AR.proj ? arrHitTest(x, y) : { kind: "lane" };
     const grabbable = hit.kind === "edgeL" || hit.kind === "edgeR" ||
                       hit.kind === "regionA" || hit.kind === "regionB";
@@ -841,7 +903,7 @@ function arrCanvasMove(ev) {
   const c = ges.clip;
   // hold Shift/Alt for fine (unsnappped) editing — standard DAW convention
   const fine = !!(ev.shiftKey || ev.altKey);
-  const snapOr = (p) => (fine ? p : arrSnap(p));
+  const snapOr = (p) => (fine ? p : arrSnapMagnet(p));
   if (ges.kind === "move") {
     const newStart = Math.max(0, snapOr(ges.startPos + dt));
     if (newStart !== (+c.start || 0)) { c.start = newStart; ges.moved = true; }
@@ -863,10 +925,14 @@ function arrCanvasMove(ev) {
     c.srcOffset = Math.max(0, (+c.srcOffset || 0) + delta);
     c.length = Math.max(0.05, ges.startLen - delta);
     ges.moved = true;
+    $("#insp-length").value = round2(c.length);
+    $("#insp-start").value = round2(c.start);
+    $("#insp-srcoff").value = round2(c.srcOffset);
   } else if (ges.kind === "edgeR") {
     const newEnd = snapOr(ges.startPos + ges.startLen + dt);
     c.length = Math.max(0.05, newEnd - ges.startPos);
     ges.moved = true;
+    $("#insp-length").value = round2(c.length);
   }
   if (ges.moved) { markDirty(); scheduleDraw(); }
 }
@@ -885,6 +951,7 @@ function arrCanvasUp(ev) {
   AR.gesture = null;
   const cv = $("#arr-canvas");
   if (cv) {
+    if (AR.spaceHold) { cv.style.cursor = "grab"; return; }
     const rect = cv.getBoundingClientRect();
     const kind = AR.proj ? arrHitTest(ev.clientX - rect.left, ev.clientY - rect.top).kind : "lane";
     cv.style.cursor = arrCursorForHit(kind);
@@ -1253,10 +1320,12 @@ function arrSplitClip(track, clip, t) {
     start: arrRound3(t),
     length: arrRound3(end - t),
     srcOffset: arrRound3((+clip.srcOffset || 0) + leftLen * rate),
-    fadeIn: 0,
+    // micro-fades at the seam: a hard cut is rarely sample-aligned, so the
+    // discontinuity clicks; 6 ms keeps cuts clean without an audible dip
+    fadeIn: 0.006,
   };
   clip.length = arrRound3(leftLen);
-  clip.fadeOut = 0;
+  clip.fadeOut = 0.006;
   // both pieces keep the drop-time length estimate; peaks auto-sizing no
   // longer applies (it would reset both to the full source duration)
   delete right._autoLen;
@@ -1446,6 +1515,7 @@ function arrContextMenu(ev) {
   if (!AR.proj) return;
   ev.preventDefault();
   ev.stopPropagation();
+  if (AR.tool) arrExitTool();   // right-click exits scissors, then shows the menu
   const rect = $("#arr-canvas").getBoundingClientRect();
   const x = ev.clientX - rect.left;
   const y = ev.clientY - rect.top;
@@ -1462,7 +1532,15 @@ function arrContextMenu(ev) {
     AR.sel = clip.id;
     showInspector(clip, track);
     scheduleDraw();
-    add("✂ Slice at cursor", () => arrSliceAtCursor(track, clip, t));
+    add(AR.tool === "slice" ? "✂ Scissors on — click to turn off"
+                            : "✂ Slice mode… (then click to cut)", () => {
+      if (AR.tool === "slice") { arrExitTool(); arrStatus("scissors off"); }
+      else {
+        AR.tool = "slice";
+        arrApplyTool();
+        arrStatus("scissors — click a clip to cut it (Esc or right-click to exit)");
+      }
+    });
     add("⧉ Duplicate", () => {
       const copy = { ...clip, id: arrNewId("c"),
                      start: (+clip.start || 0) + (+clip.length || 0) };
@@ -1595,19 +1673,67 @@ function arrKeydown(ev) {
   const typing = tag === "input" || tag === "textarea" || tag === "select" ||
                  ev.target.isContentEditable;
   if (ev.key === "Escape" && !typing) {
-    // close the context menu, else clear the region, else drop clip selection
+    // exit scissors, close the context menu, clear the region, drop selection
+    if (AR.tool) { arrExitTool(); return; }
     const menu = $("#arr-ctx-menu");
     if (menu && !menu.hidden) arrHideCtxMenu();
     else if (AR.region) { AR.region = null; scheduleDraw(); }
     else if (AR.sel) { AR.sel = null; showInspector(null); scheduleDraw(); }
     return;
   }
-  if (ev.key === " " && !typing) { ev.preventDefault(); togglePlay(); }
+  if (ev.key === " " && !typing) {
+    ev.preventDefault();
+    if (ev.repeat || AR.spaceHold) return;
+    // quick tap = play/stop (on release); hold ~200 ms = scrub mode
+    if (!arrSpaceTimer) {
+      arrSpaceTimer = setTimeout(() => {
+        arrSpaceTimer = null;
+        if (typeof currentTab !== "undefined" && currentTab !== "arrange") return;
+        AR.spaceHold = true;
+        const cv = $("#arr-canvas");
+        if (cv) cv.style.cursor = "grab";
+        arrStatus("scrub — move the pointer to scan, release space to exit");
+      }, 200);
+    }
+  }
   else if ((ev.key === "Delete" || ev.key === "Backspace") && !typing && AR.sel) {
     ev.preventDefault(); arrDeleteSelectedClip();
   } else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "s") {
     ev.preventDefault(); saveProject();
   }
+}
+
+function arrKeyup(ev) {
+  if (ev.key !== " ") return;
+  if (typeof currentTab !== "undefined" && currentTab !== "arrange") return;
+  const tag = (ev.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select" ||
+      ev.target.isContentEditable) return;
+  if (arrSpaceTimer) {
+    clearTimeout(arrSpaceTimer);
+    arrSpaceTimer = null;
+    togglePlay();            // quick tap — play/stop as before
+  } else if (AR.spaceHold) {
+    AR.spaceHold = false;
+    const cv = $("#arr-canvas");
+    if (cv) cv.style.cursor = "";
+    arrStatus("");
+  }
+}
+
+// scissors (slice) tool ---------------------------------------------------------
+
+function arrApplyTool() {
+  const cv = $("#arr-canvas");
+  if (cv) cv.classList.toggle("tool-slice", AR.tool === "slice");
+}
+
+function arrExitTool() {
+  AR.tool = null;
+  arrApplyTool();
+  const cv = $("#arr-canvas");
+  if (cv) cv.style.cursor = "";
+  arrStatus("");
 }
 
 // ---------- pool section headers ---------------------------------------------------
@@ -1692,6 +1818,7 @@ function initArrange() {
     }, { passive: false });
     window.addEventListener("resize", () => scheduleDraw());
     document.addEventListener("keydown", arrKeydown);
+    document.addEventListener("keyup", arrKeyup);
     arrInspBind();
     $("#arr-loop").classList.toggle("active", ARTR.loopOn);
     $("#arr-metro").classList.toggle("active", ARTR.metro);

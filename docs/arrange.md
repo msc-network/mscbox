@@ -313,25 +313,31 @@ from the source's real duration (peaks API).
 transport bar). Drag clips to move (incl. cross-track); drag clip edges to
 trim — trimming the start shifts the source offset so you reveal later parts
 of long recordings. Hold **Shift/Alt** while moving or trimming to bypass
-snap for fine edits; edge grab zones are 10 px. Fade handles at clip corners.
+snap for fine edits; edge grab zones are 14 px and use magnetic snapping
+(catches only near grid points). Fade handles at clip corners.
 Zoom: +/− buttons or Ctrl+wheel anchored at cursor; *Fit* shows the whole
 project. Click the ruler to seek / drag to scrub. Clips with missing source
 files render red and are skipped at render time. Waveforms are drawn from
 server peaks at 200 buckets/second with per-pixel interpolation.
 
-**Handling** — right-click a clip for a context menu: *Slice at cursor*
-(splits the clip in two — the right piece carries the rate-corrected source
-offset and keeps the fade-out, the left piece keeps the fade-in), Duplicate,
-Delete clip, *Tempo match… (src BPM)* and *Loop from clip*. Right-click the
-ruler or a lane for *Set loop A/B here*, *Clear loop* and *Add track*.
+**Handling** — right-click a clip for a context menu: *Slice mode…*
+(arms a scissors cursor — click a clip to cut it there; cuts snap to the
+grid, Shift/Alt for an exact cut, and the tool stays armed for repeated
+cuts until Esc or right-click; the right piece carries the rate-corrected
+source offset, both seam sides get 6 ms micro-fades so cuts don't click),
+Duplicate, Delete clip, *Tempo match… (src BPM)* and *Loop from clip*.
+Right-click the ruler or a lane for *Set loop A/B here*, *Clear loop* and
+*Add track*. **Hold space** (~200 ms) to scrub — drag anywhere on the
+timeline to scan the playhead; release to exit, quick tap = play/stop.
 **Shift-drag on the ruler** defines a temporary selection region (warm amber
 tint, distinct from the loop); right-click it for *Loop this region*, *Slice
 clips at region edges* and *Clear region* — the quick way to isolate what
 sits inside or outside a selection. Region edges are individually draggable,
 and a Shift-click on the ruler clears the region. Loop A/B markers are
-draggable grab handles in the ruler (snap-aware; Shift/Alt = fine). The clip
-grip under the cursor lights up before you grab it, so trims are never a
-guess.
+draggable grab handles in the ruler (snap-aware; Shift/Alt = fine). Trims
+use magnetic snapping (catches only near grid points), 14 px edge zones,
+and the grip under the cursor lights up before you grab it; the inspector's
+start/length/offset fields update live while trimming.
 
 **Track headers** — rename (click the name), M / S (mute/solo), gain, ✕ delete.
 
@@ -369,8 +375,9 @@ in `data/peaks`), `GET /api/arrange/file?src=` (streams any locator),
 `POST /api/arrange/render` → job. Locators: `generated/<f>`,
 `stems/<split>/<f>`, `lib/<relpath>`.
 
-**Keyboard** — space play/stop, Del delete clip, Ctrl+S save, Esc close
-context menu / clear region / deselect clip.
+**Keyboard** — space tap play/stop, space hold scrub, Del delete clip,
+Ctrl+S save, Esc exit scissors / close context menu / clear region /
+deselect clip.
 
 Website mirror: `website/arrange.html`.
 
