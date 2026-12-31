@@ -35,6 +35,9 @@ const AR = {
   inited: false,
   drag: null,                  // pool drag {locator, label, ghost}
   gesture: null,               // canvas gesture {kind, …}
+  region: null,                // temporary selection region {a,b} — Shift-drag on the ruler
+  hoverGrip: null,             // {clipId, side} — the trim/region handle under the cursor
+  ctxClose: null,              // open context-menu outside-click handler
 };
 
 const ARTR = {
@@ -446,6 +449,12 @@ function draw() {
     g.fillRect(arrTimeToX(loop.a), AR_RULER_H,
                (loop.b - loop.a) * AR.view.pps, contentH - AR_RULER_H);
   }
+  const region = AR.region;
+  if (region && region.b - region.a > 0.02) {
+    g.fillStyle = "rgba(224, 175, 104, 0.13)";
+    g.fillRect(arrTimeToX(region.a), AR_RULER_H,
+               (region.b - region.a) * AR.view.pps, contentH - AR_RULER_H);
+  }
   arrDrawRulerGrid(g, C, contentW);
   const tracks = AR.proj.tracks || [];
   tracks.forEach((t, ti) => {
@@ -465,6 +474,7 @@ function draw() {
                16, AR_RULER_H + 40);
   }
   if (loop) arrDrawLoopBrace(g, C, loop);
+  if (region && region.b - region.a > 0.02) arrDrawRegionEdges(g, region, contentH);
   const pos = ARTR.playing ? arrPosNow() : (AR.playheadPos || 0);
   arrDrawPlayhead(g, pos, contentH);
 }
@@ -583,26 +593,61 @@ function arrDrawClip(g, C, track, clip, y) {
   g.font = "11px system-ui";
   g.fillText(arrClipLabel(clip), x + 5, cy + 11);
   g.restore();
-  // trim grips
-  if (selected || w > 26) {
-    g.fillStyle = selected ? C.accent : hexA(C.accent, 0.5);
-    g.fillRect(x, cy, 3, h);
-    g.fillRect(x + w - 3, cy, 3, h);
+  // trim grips — the grip under the cursor lights up (and widens) so you can
+  // see exactly what a press would grab; hit zones are wider than the visuals
+  const hovSide = AR.hoverGrip && AR.hoverGrip.clipId === clip.id ? AR.hoverGrip.side : null;
+  const grips = selected || w > 26;
+  const base = selected ? C.accent : hexA(C.accent, 0.5);
+  if (grips || hovSide === "edgeL") {
+    const hot = hovSide === "edgeL";
+    g.fillStyle = hot ? C.text : base;
+    g.fillRect(x, cy, hot ? 5 : 3, h);
+  }
+  if (grips || hovSide === "edgeR") {
+    const hot = hovSide === "edgeR";
+    g.fillStyle = hot ? C.text : base;
+    g.fillRect(x + w - (hot ? 5 : 3), cy, hot ? 5 : 3, h);
   }
 }
 
 function arrDrawLoopBrace(g, C, loop) {
-  const pps = AR.view.pps;
   const xa = arrTimeToX(loop.a), xb = arrTimeToX(loop.b);
   const y = 4;
   g.strokeStyle = C.accent;
   g.lineWidth = 2;
   arrLine(g, xa, y + 5, xa, y); arrLine(g, xa, y, xb, y); arrLine(g, xb, y, xb, y + 5);
   g.lineWidth = 1;
-  g.fillStyle = C.accent;
   g.font = "9px system-ui";
-  if (xa > 8) g.fillText("A", xa - 9, y + 8);
-  g.fillText("B", xb + 3, y + 8);
+  // A/B grab handles — drag them to move the loop points (Shift/Alt = fine)
+  for (const [x, label, side] of [[xa, "A", "loopA"], [xb, "B", "loopB"]]) {
+    const hot = AR.hoverGrip && AR.hoverGrip.side === side;
+    g.fillStyle = hot ? C.text : C.accent;
+    const d = hot ? 1.5 : 0;
+    g.beginPath();
+    g.moveTo(x - 4.5 - d, 1 - d);
+    g.lineTo(x + 4.5 + d, 1 - d);
+    g.lineTo(x + 4.5 + d, y + 4);
+    g.lineTo(x, y + 7 + d);
+    g.lineTo(x - 4.5 - d, y + 4);
+    g.closePath();
+    g.fill();
+    if (side === "loopA" && xa > 14) g.fillText(label, x - 12, y + 8);
+    else g.fillText(label, x + 7, y + 8);
+  }
+}
+
+// temporary selection region (Shift-drag on the ruler) — warm tint, distinct
+// from the accent-coloured loop, with draggable edge handles in the ruler strip
+function arrDrawRegionEdges(g, region, contentH) {
+  const xa = arrTimeToX(region.a), xb = arrTimeToX(region.b);
+  g.strokeStyle = "#e0af68";
+  g.globalAlpha = 0.85;
+  arrLine(g, xa, AR_RULER_H, xa, contentH);
+  arrLine(g, xb, AR_RULER_H, xb, contentH);
+  g.globalAlpha = 1;
+  g.fillStyle = AR.hoverGrip && (AR.hoverGrip.side === "regionA" || AR.hoverGrip.side === "regionB")
+    ? "#f2c98a" : "#e0af68";
+  for (const x of [xa, xb]) g.fillRect(x - 3, 2, 6, 10);
 }
 
 function arrDrawPlayhead(g, pos, contentH) {
@@ -648,7 +693,20 @@ function arrGetPeaks(loc) {
 // ---------- canvas interactions -------------------------------------------------
 
 function arrHitTest(x, y) {
-  if (y < AR_RULER_H) return { kind: "ruler" };
+  if (y < AR_RULER_H) {
+    // loop markers and region edges are draggable handles in the ruler strip
+    const loop = arrLoopRegion();
+    if (loop) {
+      if (Math.abs(x - arrTimeToX(loop.a)) <= 8) return { kind: "loopA" };
+      if (Math.abs(x - arrTimeToX(loop.b)) <= 8) return { kind: "loopB" };
+    }
+    const rg = AR.region;
+    if (rg && rg.b - rg.a > 0.02) {
+      if (Math.abs(x - arrTimeToX(rg.a)) <= 6) return { kind: "regionA" };
+      if (Math.abs(x - arrTimeToX(rg.b)) <= 6) return { kind: "regionB" };
+    }
+    return { kind: "ruler" };
+  }
   const tracks = AR.proj?.tracks || [];
   const ti = Math.floor((y - AR_RULER_H) / AR_TRACK_H);
   if (ti < 0 || ti >= tracks.length) return { kind: "below", ti };
@@ -680,9 +738,21 @@ function arrCanvasDown(ev) {
   const hit = arrHitTest(x, y);
   if (!hit) return;
   $("#arr-canvas").setPointerCapture(ev.pointerId);
-  if (hit.kind === "ruler") {
-    arrSeek(Math.max(0, arrXToTime(x)));
-    AR.gesture = { kind: "seek" };
+  if (hit.kind === "loopA" || hit.kind === "loopB" ||
+      hit.kind === "regionA" || hit.kind === "regionB") {
+    // drag a loop / region handle
+    AR.gesture = { kind: hit.kind };
+    $("#arr-canvas").style.cursor = "ew-resize";
+  } else if (hit.kind === "ruler") {
+    if (ev.shiftKey) {
+      // Shift-drag on the ruler defines a temporary selection region
+      const t0 = Math.max(0, arrXToTime(x));
+      AR.region = { a: t0, b: t0 };
+      AR.gesture = { kind: "region", startX: x };
+    } else {
+      arrSeek(Math.max(0, arrXToTime(x)));
+      AR.gesture = { kind: "seek" };
+    }
   } else if (hit.kind === "clip" || hit.kind === "edgeL" || hit.kind === "edgeR") {
     AR.sel = hit.clip.id;
     showInspector(hit.clip, hit.track);
@@ -706,6 +776,7 @@ function arrCanvasDown(ev) {
 
 function arrCursorForHit(kind) {
   if (kind === "edgeL" || kind === "edgeR") return "ew-resize";
+  if (kind === "loopA" || kind === "loopB" || kind === "regionA" || kind === "regionB") return "ew-resize";
   if (kind === "clip") return "grab";
   if (kind === "ruler") return "crosshair";
   return "default";
@@ -717,12 +788,54 @@ function arrCanvasMove(ev) {
   const x = ev.clientX - rect.left;
   const y = ev.clientY - rect.top;
   if (!ges) {
-    // hover cursor feedback — show which operation a press here would start
+    // hover cursor feedback — show which operation a press here would start,
+    // and light up the grip under the cursor so you can see what you will grab
     const cv = $("#arr-canvas");
-    cv.style.cursor = AR.proj ? arrCursorForHit(arrHitTest(x, y).kind) : "default";
+    const hit = AR.proj ? arrHitTest(x, y) : { kind: "lane" };
+    const grabbable = hit.kind === "edgeL" || hit.kind === "edgeR" ||
+                      hit.kind === "regionA" || hit.kind === "regionB";
+    const grip = grabbable
+      ? { clipId: hit.clip ? hit.clip.id : "", side: hit.kind } : null;
+    const prev = AR.hoverGrip;
+    const changed = (grip ? grip.clipId : "") !== (prev ? prev.clipId : "") ||
+                    (grip ? grip.side : "") !== (prev ? prev.side : "");
+    if (changed) { AR.hoverGrip = grip; scheduleDraw(); }
+    cv.style.cursor = arrCursorForHit(hit.kind);
     return;
   }
   if (ges.kind === "seek") { arrSeek(Math.max(0, arrXToTime(x))); return; }
+  if (ges.kind === "region") {
+    // Shift-drag on the ruler: define/adjust the temporary selection region
+    const t0 = Math.max(0, arrXToTime(ges.startX));
+    const t1 = Math.max(0, arrXToTime(x));
+    let a = Math.min(t0, t1), b = Math.max(t0, t1);
+    if (!ev.altKey) { a = arrSnap(a); b = arrSnap(b); }
+    AR.region = b - a >= 0.05 ? { a, b } : null;
+    scheduleDraw();
+    return;
+  }
+  if (ges.kind === "loopA" || ges.kind === "loopB") {
+    const la = AR.proj?.loopAB;
+    if (!la) return;
+    const fine = !!(ev.shiftKey || ev.altKey);
+    let t = Math.max(0, arrXToTime(x));
+    if (!fine) t = arrSnap(t);
+    if (ges.kind === "loopA") la.a = arrRound3(Math.max(0, Math.min(t, la.b - 0.06)));
+    else la.b = arrRound3(Math.max(la.a + 0.06, t));
+    markDirty(); scheduleDraw();
+    return;
+  }
+  if (ges.kind === "regionA" || ges.kind === "regionB") {
+    const rg = AR.region;
+    if (!rg) return;
+    const fine = !!(ev.shiftKey || ev.altKey);
+    let t = Math.max(0, arrXToTime(x));
+    if (!fine) t = arrSnap(t);
+    if (ges.kind === "regionA") rg.a = Math.max(0, Math.min(t, rg.b - 0.06));
+    else rg.b = Math.max(rg.a + 0.06, t);
+    scheduleDraw();
+    return;
+  }
   if (!ges.clip) return;
   const dt = arrXToTime(x - ges.startX);
   const c = ges.clip;
@@ -762,6 +875,12 @@ function arrCanvasUp(ev) {
   if (AR.gesture && AR.gesture.clip && AR.gesture.moved) {
     const hit = arrFindClip(AR.gesture.clip.id);
     if (hit) showInspector(hit.clip, hit.track); // refresh numeric fields
+  }
+  // a Shift-click that never became a drag clears the region
+  if (AR.gesture && AR.gesture.kind === "region" && AR.region &&
+      AR.region.b - AR.region.a < 0.05) {
+    AR.region = null;
+    scheduleDraw();
   }
   AR.gesture = null;
   const cv = $("#arr-canvas");
@@ -1094,27 +1213,97 @@ function arrClick(when, accent) {
 }
 
 // A/B loop controls
-function arrSetA() {
+function arrSetLoopPoint(side, t) {
   if (!AR.proj) return;
-  const pos = Math.max(0, ARTR.playing ? arrPosNow() : (AR.playheadPos || 0));
-  AR.proj.loopAB = { ...(AR.proj.loopAB || {}), a: Math.round(pos * 1000) / 1000 };
-  if (AR.proj.loopAB.b <= AR.proj.loopAB.a) AR.proj.loopAB.b = AR.proj.loopAB.a + arrBarSec();
+  t = arrRound3(Math.max(0, t));
+  AR.proj.loopAB = { ...(AR.proj.loopAB || {}), [side]: t };
+  if (side === "a" && !(AR.proj.loopAB.b > AR.proj.loopAB.a + 0.05)) {
+    AR.proj.loopAB.b = AR.proj.loopAB.a + arrBarSec();
+  }
+  if (side === "b" && !(AR.proj.loopAB.b > AR.proj.loopAB.a + 0.05)) {
+    AR.proj.loopAB.a = Math.max(0, AR.proj.loopAB.b - arrBarSec());
+  }
   markDirty(); scheduleDraw();
-  arrStatus(`loop A set at ${pos.toFixed(2)}s`);
+  arrStatus(`loop ${side.toUpperCase()} set at ${t.toFixed(2)}s`);
+}
+
+function arrSetA() {
+  arrSetLoopPoint("a", Math.max(0, ARTR.playing ? arrPosNow() : (AR.playheadPos || 0)));
 }
 
 function arrSetB() {
-  if (!AR.proj) return;
-  const pos = Math.max(0, ARTR.playing ? arrPosNow() : (AR.playheadPos || 0));
-  AR.proj.loopAB = { ...(AR.proj.loopAB || {}), b: Math.round(pos * 1000) / 1000 };
-  if (AR.proj.loopAB.b <= AR.proj.loopAB.a) AR.proj.loopAB.a = Math.max(0, AR.proj.loopAB.b - arrBarSec());
-  markDirty(); scheduleDraw();
-  arrStatus(`loop B set at ${pos.toFixed(2)}s`);
+  arrSetLoopPoint("b", Math.max(0, ARTR.playing ? arrPosNow() : (AR.playheadPos || 0)));
+}
+
+// ---------- slicing ---------------------------------------------------------------
+
+// Split a clip at time t (strictly inside it). The left piece keeps the start
+// and the fade-in; the right piece carries the rest of the source (offset by
+// the rate-corrected amount) and keeps the fade-out. Returns the new clip.
+function arrSplitClip(track, clip, t) {
+  const start = +clip.start || 0;
+  const len = +clip.length || 0;
+  const end = start + len;
+  if (t <= start + 0.05 || t >= end - 0.05) return null;
+  const rate = Math.max(0.25, Math.min(4, +clip.rate || 1));
+  const leftLen = t - start;
+  const right = {
+    ...clip,
+    id: arrNewId("c"),
+    start: arrRound3(t),
+    length: arrRound3(end - t),
+    srcOffset: arrRound3((+clip.srcOffset || 0) + leftLen * rate),
+    fadeIn: 0,
+  };
+  clip.length = arrRound3(leftLen);
+  clip.fadeOut = 0;
+  // both pieces keep the drop-time length estimate; peaks auto-sizing no
+  // longer applies (it would reset both to the full source duration)
+  delete right._autoLen;
+  delete clip._autoLen;
+  track.clips.push(right);
+  return right;
+}
+
+function arrSliceAtCursor(track, clip, t) {
+  const right = arrSplitClip(track, clip, t);
+  if (!right) { arrStatus("nothing to slice — the cursor is not inside the clip", true); return; }
+  AR.sel = right.id;
+  markDirty();
+  showInspector(right, track);
+  scheduleDraw();
+  arrStatus("clip sliced ✂");
+}
+
+// Slice every clip that straddles a region edge — the quick way to isolate
+// what sits inside (or outside) a selection.
+function arrSliceRegionEdges() {
+  const region = AR.region;
+  if (!region) return;
+  let n = 0;
+  for (const t of AR.proj.tracks || []) {
+    for (const c0 of (t.clips || []).slice()) {
+      let c = c0;
+      for (const cut of [region.a, region.b]) {
+        const start = +c.start || 0;
+        const end = start + (+c.length || 0);
+        if (cut > start + 0.05 && cut < end - 0.05) {
+          const right = arrSplitClip(t, c, cut);
+          if (right) { n++; c = right; } // keep checking the far cut on the new piece
+        }
+      }
+    }
+  }
+  markDirty();
+  scheduleDraw();
+  arrStatus(n ? `sliced ${n} clip${n === 1 ? "" : "s"} at the region edges ✂`
+              : "no clips straddle the region edges");
 }
 
 // ---------- inspector -----------------------------------------------------------
 
 function round2(x) { return Math.round((+x || 0) * 100) / 100; }
+function arrRound3(x) { return Math.round((+x || 0) * 1000) / 1000; }
 
 function showInspector(clip, track) {
   const el = $("#arr-inspector");
@@ -1225,6 +1414,131 @@ async function arrOpenMenu() {
   setTimeout(() => document.addEventListener("pointerdown", close), 0);
 }
 
+// ---------- right-click context menu ---------------------------------------------
+
+function arrHideCtxMenu() {
+  const menu = $("#arr-ctx-menu");
+  if (menu) menu.hidden = true;
+  if (AR.ctxClose) {
+    document.removeEventListener("pointerdown", AR.ctxClose);
+    AR.ctxClose = null;
+  }
+}
+
+function arrTempoMatchPrompt(clip, track) {
+  const projBpm = arrBpm();
+  const cur = +clip.rate || 1;
+  const shown = cur !== 1 && projBpm ? round2(projBpm / cur) : "";
+  const input = prompt(
+    `Source BPM for this clip — it is tape-stretched to match the project tempo (${projBpm} BPM, pitch follows like vinyl).\nLeave blank to play at original speed.`,
+    shown || "");
+  if (input === null) return;
+  const v = parseFloat(input);
+  if (v > 0 && projBpm > 0) clip.rate = Math.max(0.25, Math.min(4, projBpm / v));
+  else delete clip.rate;
+  markDirty();
+  showInspector(clip, track);
+  scheduleDraw();
+  arrStatus(clip.rate ? `tempo match ×${round2(clip.rate)}` : "tempo match cleared");
+}
+
+function arrContextMenu(ev) {
+  if (!AR.proj) return;
+  ev.preventDefault();
+  ev.stopPropagation();
+  const rect = $("#arr-canvas").getBoundingClientRect();
+  const x = ev.clientX - rect.left;
+  const y = ev.clientY - rect.top;
+  const hit = arrHitTest(x, y);
+  const t = Math.max(0, arrXToTime(x));
+  const menu = $("#arr-ctx-menu");
+  menu.textContent = "";
+  const items = [];
+  const add = (label, fn) => items.push({ label, fn });
+  const sep = () => items.push(null);
+
+  if (hit.kind === "clip" || hit.kind === "edgeL" || hit.kind === "edgeR") {
+    const track = hit.track, clip = hit.clip;
+    AR.sel = clip.id;
+    showInspector(clip, track);
+    scheduleDraw();
+    add("✂ Slice at cursor", () => arrSliceAtCursor(track, clip, t));
+    add("⧉ Duplicate", () => {
+      const copy = { ...clip, id: arrNewId("c"),
+                     start: (+clip.start || 0) + (+clip.length || 0) };
+      track.clips.push(copy);
+      AR.sel = copy.id;
+      markDirty(); showInspector(copy, track); scheduleDraw();
+    });
+    add("🗑 Delete clip", () => {
+      track.clips = track.clips.filter((q) => q !== clip);
+      if (AR.sel === clip.id) { AR.sel = null; showInspector(null); }
+      markDirty(); scheduleDraw();
+    });
+    sep();
+    add("⏱ Tempo match… (src BPM)", () => arrTempoMatchPrompt(clip, track));
+    add("⟦ Loop from clip", () => {
+      AR.proj.loopAB = { a: arrRound3(+clip.start || 0),
+                         b: arrRound3((+clip.start || 0) + (+clip.length || 0)) };
+      markDirty(); scheduleDraw();
+      arrStatus("loop set from clip");
+    });
+  } else {
+    // ruler / lane / below — position-based loop + region actions
+    add("⟦ Set loop A here", () => arrSetLoopPoint("a", t));
+    add("B ⟧ Set loop B here", () => arrSetLoopPoint("b", t));
+    if (arrLoopRegion()) {
+      add("✕ Clear loop", () => {
+        delete AR.proj.loopAB; markDirty(); scheduleDraw();
+        arrStatus("loop cleared");
+      });
+    }
+    if (AR.region && AR.region.b - AR.region.a > 0.05) {
+      sep();
+      add("⟲ Loop this region", () => {
+        AR.proj.loopAB = { a: arrRound3(AR.region.a), b: arrRound3(AR.region.b) };
+        markDirty(); scheduleDraw();
+        arrStatus("loop set from region");
+      });
+      add("✂ Slice clips at region edges", arrSliceRegionEdges);
+      add("✕ Clear region", () => { AR.region = null; scheduleDraw(); });
+    }
+    sep();
+    add("＋ Add track", () => addTrack());
+  }
+
+  for (const it of items) {
+    if (!it) {
+      const s = document.createElement("div");
+      s.className = "arr-pop-sep";
+      menu.appendChild(s);
+      continue;
+    }
+    const b = document.createElement("button");
+    b.textContent = it.label;
+    b.addEventListener("click", () => { arrHideCtxMenu(); it.fn(); });
+    menu.appendChild(b);
+  }
+
+  // position inside the arrange view, clamped so the menu stays on screen
+  const host = $("#view-arrange").getBoundingClientRect();
+  menu.hidden = false;
+  menu.style.left = "0px";
+  menu.style.top = "0px";
+  const mw = menu.offsetWidth || 230, mh = menu.offsetHeight || 200;
+  let left = ev.clientX - host.left + 2;
+  let top = ev.clientY - host.top + 2;
+  left = Math.min(left, Math.max(4, host.width - mw - 8));
+  top = Math.min(top, Math.max(4, host.height - mh - 8));
+  menu.style.left = Math.max(4, left) + "px";
+  menu.style.top = Math.max(4, top) + "px";
+
+  const close = (ev2) => { if (!menu.contains(ev2.target)) arrHideCtxMenu(); };
+  if (AR.ctxClose) document.removeEventListener("pointerdown", AR.ctxClose);
+  AR.ctxClose = close;
+  setTimeout(() => document.addEventListener("pointerdown", close), 0);
+}
+
 // ---------- mixdown render -------------------------------------------------------
 
 async function arrRenderMixdown() {
@@ -1280,6 +1594,14 @@ function arrKeydown(ev) {
   const tag = (ev.target.tagName || "").toLowerCase();
   const typing = tag === "input" || tag === "textarea" || tag === "select" ||
                  ev.target.isContentEditable;
+  if (ev.key === "Escape" && !typing) {
+    // close the context menu, else clear the region, else drop clip selection
+    const menu = $("#arr-ctx-menu");
+    if (menu && !menu.hidden) arrHideCtxMenu();
+    else if (AR.region) { AR.region = null; scheduleDraw(); }
+    else if (AR.sel) { AR.sel = null; showInspector(null); scheduleDraw(); }
+    return;
+  }
   if (ev.key === " " && !typing) { ev.preventDefault(); togglePlay(); }
   else if ((ev.key === "Delete" || ev.key === "Backspace") && !typing && AR.sel) {
     ev.preventDefault(); arrDeleteSelectedClip();
@@ -1352,6 +1674,10 @@ function initArrange() {
     canvas.addEventListener("pointermove", arrCanvasMove);
     canvas.addEventListener("pointerup", arrCanvasUp);
     canvas.addEventListener("pointercancel", arrCanvasUp);
+    canvas.addEventListener("contextmenu", arrContextMenu);
+    canvas.addEventListener("pointerleave", () => {
+      if (AR.hoverGrip) { AR.hoverGrip = null; scheduleDraw(); }
+    });
     $("#arr-scroll").addEventListener("scroll", () => {
       $("#arr-header-rows").style.transform =
         `translateY(${-$("#arr-scroll").scrollTop}px)`;

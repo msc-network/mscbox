@@ -319,6 +319,20 @@ project. Click the ruler to seek / drag to scrub. Clips with missing source
 files render red and are skipped at render time. Waveforms are drawn from
 server peaks at 200 buckets/second with per-pixel interpolation.
 
+**Handling** — right-click a clip for a context menu: *Slice at cursor*
+(splits the clip in two — the right piece carries the rate-corrected source
+offset and keeps the fade-out, the left piece keeps the fade-in), Duplicate,
+Delete clip, *Tempo match… (src BPM)* and *Loop from clip*. Right-click the
+ruler or a lane for *Set loop A/B here*, *Clear loop* and *Add track*.
+**Shift-drag on the ruler** defines a temporary selection region (warm amber
+tint, distinct from the loop); right-click it for *Loop this region*, *Slice
+clips at region edges* and *Clear region* — the quick way to isolate what
+sits inside or outside a selection. Region edges are individually draggable,
+and a Shift-click on the ruler clears the region. Loop A/B markers are
+draggable grab handles in the ruler (snap-aware; Shift/Alt = fine). The clip
+grip under the cursor lights up before you grab it, so trims are never a
+guess.
+
 **Track headers** — rename (click the name), M / S (mute/solo), gain, ✕ delete.
 
 **Clip inspector** (right panel, on clip select) — numeric start, length,
@@ -355,7 +369,8 @@ in `data/peaks`), `GET /api/arrange/file?src=` (streams any locator),
 `POST /api/arrange/render` → job. Locators: `generated/<f>`,
 `stems/<split>/<f>`, `lib/<relpath>`.
 
-**Keyboard** — space play/stop, Del delete clip, Ctrl+S save.
+**Keyboard** — space play/stop, Del delete clip, Ctrl+S save, Esc close
+context menu / clear region / deselect clip.
 
 Website mirror: `website/arrange.html`.
 

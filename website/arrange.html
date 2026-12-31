@@ -51,6 +51,7 @@ if (/(\.)mscbox\.net$/.test(location.hostname)) {
   <a href="#what-is-arrange">What the Arrange tab is</a>
   <a href="#pool">The asset pool</a>
   <a href="#timeline">Editing the timeline</a>
+  <a href="#handling">Handling: menus, regions, markers</a>
   <a href="#transport">Transport &amp; playback</a>
   <a href="#projects">Projects (.boxp)</a>
   <a href="#render">Rendering a mixdown</a>
@@ -122,6 +123,30 @@ red and simply skipped at render; the rest of the arrangement still works.</li>
 </ul>
 </div>
 
+<h2 id="handling">Handling: menus, regions &amp; markers</h2>
+<div class="endpoint">
+<ul>
+<li><strong>Right-click menus</strong> &mdash; right-click a clip for
+<em>Slice at cursor</em> (splits it in two &mdash; source offsets and fades are
+divided correctly), <em>Duplicate</em>, <em>Delete clip</em>,
+<em>Tempo match&hellip; (src BPM)</em> and <em>Loop from clip</em>. Right-click
+the ruler or a lane for <em>Set loop A/B here</em>, <em>Clear loop</em> and
+<em>Add track</em>.</li>
+<li><strong>Region select</strong> &mdash; <strong>Shift-drag on the ruler</strong>
+to define a temporary selection region (drawn in warm amber, distinct from the
+loop). Its right-click menu offers <em>Loop this region</em>,
+<em>Slice clips at region edges</em> &mdash; the quick way to isolate what sits
+inside or outside a selection &mdash; and <em>Clear region</em>. Region edges
+are individually draggable; a Shift-click on the ruler clears the region.</li>
+<li><strong>Draggable loop markers</strong> &mdash; the A&ndash;B loop brace has
+grab handles: drag A or B directly in the ruler. Moves snap to the grid; hold
+Shift/Alt for fine control.</li>
+<li><strong>Trim feedback</strong> &mdash; the grip under the cursor lights up
+and widens before you grab it, so you can always see which edge you're
+trimming.</li>
+</ul>
+</div>
+
 <h2 id="transport">Transport &amp; playback</h2>
 <div class="endpoint">
 <ul>
@@ -163,6 +188,8 @@ like any other output &mdash; ready to re-use, split into stems, or extend.</p>
 <li><strong>Del</strong> &mdash; delete the selected clip</li>
 <li><strong>Ctrl+S</strong> &mdash; save the project</li>
 <li><strong>Ctrl+wheel</strong> &mdash; zoom at the cursor</li>
+<li><strong>Esc</strong> &mdash; close the context menu, clear the region, deselect the clip</li>
+<li><strong>Shift-drag on the ruler</strong> &mdash; select a region</li>
 </ul>
 </div>
 

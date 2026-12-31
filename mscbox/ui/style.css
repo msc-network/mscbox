@@ -677,6 +677,8 @@ html[data-theme="light"] #float-status { box-shadow: 0 6px 24px rgba(0, 0, 0, .1
 }
 .arr-pop button:hover { background: var(--bg); color: var(--accent); }
 .arr-pop .arr-pop-empty { color: var(--muted); font-size: 12px; padding: 6px 8px; }
+.arr-pop .arr-pop-sep { border-top: 1px solid var(--border); margin: 4px 2px; }
+.arr-pop button:disabled { color: var(--muted); cursor: default; }
 
 /* drag ghost */
 #arr-ghost {
